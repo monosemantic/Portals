@@ -273,336 +273,430 @@
     return hatchRedPattern;
   }
 
+  function easeInOutCubic(t) {
+    const x = clamp(t, 0, 1);
+    return x < 0.5 ? 4 * x * x * x : 1 - Math.pow(-2 * x + 2, 3) / 2;
+  }
+
+  function stepTowards(cur, target, rate, dt) {
+    if (cur < target) return Math.min(target, cur + rate * dt);
+    if (cur > target) return Math.max(target, cur - rate * dt);
+    return cur;
+  }
+
   // ==========================================================================
   // SLIDE S2: NO HOLE IN THE WALL
   // ==========================================================================
   const S2 = {
     step: 0,
-    walkT: 0,
+    walkRaw: 0,
+    trailFade: 0,
     camAlpha: 0,
-    arcProg: 0,
+    arcRaw: 0,
     swayAmp: 0,
     swayPhase: 0,
     cardAlpha: 0,
-    projT: 0,
-    shotAlpha: 0,
+    tetherFlow: 0,
+    flyRaw: 0,
+    shotRaw: 0,
     knotSpin: 0,
 
     setStep(step, instant) {
       this.step = step;
+      if (step <= 1 && !instant) {
+        // Keep initial sway entry clean from center when arriving at Step 2
+        this.swayPhase = 0;
+      }
       if (instant || REDUCED_MOTION) {
-        this.walkT = step >= 1 ? 1 : 0;
+        this.walkRaw = step >= 1 ? 1 : 0;
+        this.trailFade = 0;
         this.camAlpha = step >= 2 ? 1 : 0;
-        this.arcProg = step >= 2 ? 1 : 0;
-        this.swayAmp = (step === 2 || step === 3) ? 1 : 0;
+        this.arcRaw = step >= 2 ? 1 : 0;
+        this.swayAmp = step >= 2 ? (step === 4 ? 0.55 : 1) : 0;
         this.cardAlpha = step >= 3 ? 1 : 0;
-        this.projT = step >= 4 ? 1 : 0;
-        this.shotAlpha = step >= 4 ? 1 : 0;
-        if (step === 4) this.swayPhase = 0;
+        this.flyRaw = step >= 4 ? 1 : 0;
+        this.shotRaw = step >= 4 ? 1 : 0;
+        if (step <= 1 || step === 4) this.swayPhase = 0;
       }
     },
 
     update(dt) {
       const s = this.step;
-      this.walkT = damp(this.walkT, s >= 1 ? 1 : 0, 6.5, dt);
+      const walkGoal = s >= 1 ? 1 : 0;
+      this.walkRaw = stepTowards(this.walkRaw, walkGoal, 1.25, dt);
+      const isWalking = s <= 1 && Math.abs(this.walkRaw - walkGoal) > 0.015;
+      this.trailFade = damp(this.trailFade, isWalking ? 1 : 0, isWalking ? 14 : (s >= 2 ? 9.0 : 4.2), dt);
       this.camAlpha = damp(this.camAlpha, s >= 2 ? 1 : 0, 7.5, dt);
-      this.arcProg = damp(this.arcProg, s >= 2 ? 1 : 0, 5.5, dt);
-      this.swayAmp = damp(this.swayAmp, (s === 2 || s === 3) ? 1 : 0, 5.5, dt);
+      this.arcRaw = stepTowards(this.arcRaw, s >= 2 ? 1 : 0, 1.45, dt);
+
+      const targetSway = s >= 2 ? (s === 4 ? 0.55 : 1) : 0;
+      this.swayAmp = damp(this.swayAmp, targetSway, 4.5, dt);
       this.cardAlpha = damp(this.cardAlpha, s >= 3 ? 1 : 0, 7.5, dt);
-      this.projT = damp(this.projT, s >= 4 ? 1 : 0, 6.0, dt);
-      this.shotAlpha = damp(this.shotAlpha, s >= 4 ? 1 : 0, 6.0, dt);
+
+      if (s >= 4) {
+        this.flyRaw = stepTowards(this.flyRaw, 1, 1.65, dt);
+        const shotGoal = this.flyRaw >= 0.62 ? 1 : 0;
+        this.shotRaw = stepTowards(this.shotRaw, shotGoal, 1.9, dt);
+      } else {
+        this.shotRaw = stepTowards(this.shotRaw, 0, 3.2, dt);
+        if (this.shotRaw <= 0.35) {
+          this.flyRaw = stepTowards(this.flyRaw, 0, 2.0, dt);
+        }
+      }
 
       if (this.swayAmp > 0.01 && !REDUCED_MOTION) {
-        this.swayPhase += dt * 2.1;
+        this.swayPhase += dt * 1.95;
+      }
+      if (s === 3 && !REDUCED_MOTION) {
+        this.tetherFlow = (this.tetherFlow + dt * 1.15) % 1;
       }
       if (!REDUCED_MOTION) {
-        this.knotSpin += dt * 1.4;
+        this.knotSpin += dt * 1.35;
       }
     },
 
     draw(ctx) {
       drawGrid(ctx);
 
-      const diagramAlpha = 1 - this.shotAlpha * 0.92;
-      if (diagramAlpha > 0.02) {
+      const walkT = easeInOutCubic(this.walkRaw);
+      const arcT = easeInOutCubic(this.arcRaw);
+      const flyT = easeInOutCubic(this.flyRaw);
+      const shotT = easeInOutCubic(this.shotRaw);
+
+      // Room geometry: 440x440 Chamber 1 on left half, leaving clear right zones
+      const rx = 52, ry = 152, rs = 440;
+      const rx2 = rx + rs, ry2 = ry + rs;
+      const paX0 = 165, paX1 = 285, paMid = 225; // Blue portal on north wall (y = 152)
+      const pbY0 = 400, pbY1 = 520, pbMid = 460; // Orange portal on east wall (x = 492)
+
+      // Room floor & subtle inner grid
+      ctx.fillStyle = COL.roomBg;
+      ctx.fillRect(rx, ry, rs, rs);
+      ctx.strokeStyle = '#e5e8f0';
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      for (let gx = rx + 44; gx < rx2; gx += 44) {
+        ctx.moveTo(gx, ry);
+        ctx.lineTo(gx, ry2);
+      }
+      for (let gy = ry + 44; gy < ry2; gy += 44) {
+        ctx.moveTo(rx, gy);
+        ctx.lineTo(rx2, gy);
+      }
+      ctx.stroke();
+
+      // Props positioned clear of walking path AND inside Camera 2's FOV
+      const knotX = 365, knotY = 395;
+      ctx.save();
+      ctx.translate(knotX, knotY);
+      ctx.rotate(this.knotSpin);
+      ctx.strokeStyle = COL.accent;
+      ctx.lineWidth = 4;
+      ctx.beginPath();
+      ctx.ellipse(0, 0, 26, 13, 0, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.ellipse(0, 0, 26, 13, Math.PI / 3, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.ellipse(0, 0, 26, 13, -Math.PI / 3, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.restore();
+
+      const blueBoxX = 115, blueBoxY = 290;
+      ctx.fillStyle = COL.l1;
+      ctx.strokeStyle = COL.ink;
+      ctx.lineWidth = 2.5;
+      ctx.fillRect(blueBoxX - 18, blueBoxY - 18, 36, 36);
+      ctx.strokeRect(blueBoxX - 18, blueBoxY - 18, 36, 36);
+
+      const yellowBoxX = 315, yellowBoxY = 515;
+      ctx.fillStyle = COL.l3;
+      ctx.fillRect(yellowBoxX - 18, yellowBoxY - 18, 36, 36);
+      ctx.strokeRect(yellowBoxX - 18, yellowBoxY - 18, 36, 36);
+
+      // Smooth curved walking path: (195, 510) -> ctrl (192, 390) -> (225, 272)
+      const w0x = 195, w0y = 510;
+      const wCx = 192, wCy = 390;
+      const w1x = paMid, w1y = 272;
+      const wInv = 1 - walkT;
+      const baseX = wInv * wInv * w0x + 2 * wInv * walkT * wCx + walkT * walkT * w1x;
+      const baseY = wInv * wInv * w0y + 2 * wInv * walkT * wCy + walkT * walkT * w1y;
+      const baseAngle = lerp(-Math.PI * 0.45, -Math.PI * 0.5, walkT);
+
+      // Gentle lockstep strafe + natural inward counter-pan toward doorway
+      const swayDx = Math.sin(this.swayPhase) * 32 * this.swayAmp;
+      const swayAng = -Math.sin(this.swayPhase) * 0.16 * this.swayAmp;
+      const plX = baseX + swayDx;
+      const plY = baseY;
+      const plAngle = baseAngle + swayAng;
+
+      // Rigid-body Camera 2 pose behind Orange Portal (Portal.mapMatrix)
+      const uOffset = plX - paMid;
+      const depthFromA = plY - ry;
+      const camX = rx2 + depthFromA;
+      const camY = pbMid - uOffset;
+      const camAngle = plAngle - Math.PI * 0.5; // -PI points West into Chamber 1
+
+      // Step 1: Curved walking trail visible while moving, fades cleanly once stopped
+      if (walkT > 0.01 && this.trailFade > 0.02) {
+        const q0x = lerp(w0x, wCx, walkT), q0y = lerp(w0y, wCy, walkT);
         ctx.save();
-        ctx.globalAlpha = diagramAlpha;
-
-        // Room geometry: 500x500 Chamber 1
-        const rx = 70, ry = 110, rs = 500;
-        const rx2 = rx + rs, ry2 = ry + rs;
-        const paX0 = 215, paX1 = 335, paMid = 275; // Blue portal on north wall (y = 110)
-        const pbY0 = 340, pbY1 = 460, pbMid = 400; // Orange portal on east wall (x = 570)
-
-        // Room floor & subtle inner grid
-        ctx.fillStyle = COL.roomBg;
-        ctx.fillRect(rx, ry, rs, rs);
-        ctx.strokeStyle = '#e5e8f0';
-        ctx.lineWidth = 1;
-        ctx.beginPath();
-        for (let gx = rx + 50; gx < rx2; gx += 50) {
-          ctx.moveTo(gx, ry);
-          ctx.lineTo(gx, ry2);
-        }
-        for (let gy = ry + 50; gy < ry2; gy += 50) {
-          ctx.moveTo(rx, gy);
-          ctx.lineTo(rx2, gy);
-        }
-        ctx.stroke();
-
-        // Props inside Chamber 1: spinning torus knot + blue & yellow cubes
-        const knotX = 320, knotY = 360;
-        ctx.save();
-        ctx.translate(knotX, knotY);
-        ctx.rotate(this.knotSpin);
+        ctx.globalAlpha *= this.trailFade;
         ctx.strokeStyle = COL.accent;
-        ctx.lineWidth = 4;
+        ctx.lineWidth = 3.5;
+        ctx.setLineDash([8, 7]);
         ctx.beginPath();
-        ctx.ellipse(0, 0, 26, 13, 0, 0, Math.PI * 2);
-        ctx.stroke();
-        ctx.beginPath();
-        ctx.ellipse(0, 0, 26, 13, Math.PI / 3, 0, Math.PI * 2);
-        ctx.stroke();
-        ctx.beginPath();
-        ctx.ellipse(0, 0, 26, 13, -Math.PI / 3, 0, Math.PI * 2);
+        ctx.moveTo(w0x, w0y);
+        ctx.quadraticCurveTo(q0x, q0y, baseX, baseY);
         ctx.stroke();
         ctx.restore();
+      }
 
-        ctx.fillStyle = COL.l1;
-        ctx.strokeStyle = COL.ink;
-        ctx.lineWidth = 2.5;
-        ctx.fillRect(425, 200, 38, 38);
-        ctx.strokeRect(425, 200, 38, 38);
+      // Gentle gaze indicator fading seamlessly into Portal A sight wedge
+      const idleAlpha = 1 - clamp(walkT / 0.55, 0, 1);
+      if (idleAlpha > 0.02) {
+        ctx.save();
+        ctx.globalAlpha *= idleAlpha * 0.48;
+        ctx.translate(plX, plY);
+        ctx.rotate(plAngle);
+        ctx.fillStyle = 'rgba(7, 128, 163, 0.24)';
+        ctx.beginPath();
+        ctx.moveTo(0, 0);
+        ctx.lineTo(82, -32);
+        ctx.lineTo(82, 32);
+        ctx.closePath();
+        ctx.fill();
+        ctx.restore();
+      }
 
-        ctx.fillStyle = COL.l3;
-        ctx.fillRect(165, 435, 38, 38);
-        ctx.strokeRect(165, 435, 38, 38);
+      // Player sight wedge clipped strictly to Blue Portal panel
+      const wedgeAlpha = clamp((walkT - 0.1) / 0.45, 0, 1);
+      if (wedgeAlpha > 0.02) {
+        const doorLit = flyT > 0.65 ? clamp((flyT - 0.65) / 0.35, 0, 1) : 0;
+        ctx.save();
+        ctx.globalAlpha *= wedgeAlpha;
+        const wedge = [
+          { x: plX, y: plY },
+          { x: paX0, y: ry },
+          { x: paX1, y: ry },
+        ];
+        ctx.fillStyle = doorLit > 0.05
+          ? 'rgba(7, 128, 163, ' + lerp(0.18, 0.28, doorLit) + ')'
+          : 'rgba(7, 128, 163, 0.18)';
+        fillPoly(ctx, wedge);
+        ctx.strokeStyle = COL.blue;
+        ctx.lineWidth = lerp(2.5, 3.5, doorLit);
+        ctx.beginPath();
+        ctx.moveTo(plX, plY);
+        ctx.lineTo(paX0, ry);
+        ctx.moveTo(plX, plY);
+        ctx.lineTo(paX1, ry);
+        ctx.stroke();
+        ctx.restore();
+      }
 
-        // Compute Player pose: walk along smooth curve + continuous mirrored sway
-        const w = this.walkT;
-        const baseX = lerp(320, paMid, w);
-        const baseY = lerp(515, 240, w);
-        const baseAngle = lerp(-Math.PI * 0.56, -Math.PI * 0.5, w);
+      // Step 2+: Camera 2 orange FOV clipped strictly through Orange Portal
+      if (this.camAlpha > 0.02) {
+        ctx.save();
+        ctx.globalAlpha *= this.camAlpha;
 
-        const swayDx = Math.sin(this.swayPhase) * 34 * this.swayAmp;
-        const swayAng = Math.sin(this.swayPhase * 0.85 + 0.35) * 0.22 * this.swayAmp;
-        const plX = baseX + swayDx;
-        const plY = baseY;
-        const plAngle = baseAngle + swayAng;
+        // Behind wall: dashed orange rays to Orange Portal edges
+        ctx.strokeStyle = 'rgba(212, 87, 15, 0.5)';
+        ctx.lineWidth = 2;
+        ctx.setLineDash([6, 6]);
+        ctx.beginPath();
+        ctx.moveTo(camX, camY);
+        ctx.lineTo(rx2, pbY0);
+        ctx.moveTo(camX, camY);
+        ctx.lineTo(rx2, pbY1);
+        ctx.stroke();
+        ctx.setLineDash([]);
 
-        // Rigid-body mirrored Camera 2 pose (Portal.mapMatrix)
-        const uOffset = plX - paMid;
-        const depthFromA = plY - ry;
-        const camX = rx2 + depthFromA;
-        const camY = pbMid - uOffset;
-        const camAngle = plAngle - Math.PI * 0.5; // -PI points West into room
+        // Inside room: exact half-plane clipping of room rectangle against Camera 2's portal-edge rays
+        const dTopX = rx2 - camX;
+        const dTopY = pbY0 - camY;
+        const dBotX = rx2 - camX;
+        const dBotY = pbY1 - camY;
 
-        // Step 1+: Draw dashed walking path up to current walkT
-        if (w > 0.02) {
-          ctx.save();
-          ctx.strokeStyle = COL.accent;
-          ctx.lineWidth = 3.5;
-          ctx.setLineDash([8, 8]);
-          ctx.beginPath();
-          ctx.moveTo(320, 515);
-          ctx.lineTo(lerp(320, paMid, w), lerp(515, 240, w));
-          ctx.stroke();
-          ctx.restore();
+        const orientToPortal = (dx, dy) => {
+          let nx = -dy;
+          let ny = dx;
+          if ((rx2 - camX) * nx + (pbMid - camY) * ny < 0) {
+            nx = -nx;
+            ny = -ny;
+          }
+          return [nx, ny];
+        };
+
+        const [ntx, nty] = orientToPortal(dTopX, dTopY);
+        const [nbx, nby] = orientToPortal(dBotX, dBotY);
+        let roomPoly = [
+          { x: rx, y: ry },
+          { x: rx2, y: ry },
+          { x: rx2, y: ry2 },
+          { x: rx, y: ry2 },
+        ];
+        roomPoly = clipPolyHalfPlane(roomPoly, camX, camY, ntx, nty);
+        roomPoly = clipPolyHalfPlane(roomPoly, camX, camY, nbx, nby);
+
+        if (roomPoly.length >= 3) {
+          ctx.fillStyle = 'rgba(212, 87, 15, 0.16)';
+          fillPoly(ctx, roomPoly);
         }
 
-        // Subtle local gaze indicator at Step 0 fading out as Portal A wedge takes over
-        if (w < 0.6) {
-          ctx.save();
-          ctx.globalAlpha *= (1 - clamp(w / 0.6, 0, 1)) * 0.45;
-          ctx.translate(plX, plY);
-          ctx.rotate(plAngle);
-          ctx.fillStyle = 'rgba(7, 128, 163, 0.22)';
-          ctx.beginPath();
-          ctx.moveTo(0, 0);
-          ctx.lineTo(76, -34);
-          ctx.lineTo(76, 34);
-          ctx.closePath();
-          ctx.fill();
-          ctx.restore();
-        }
-
-        // Player sight wedge clipped STRICTLY to Portal A opening (never pokes through wall)
-        if (w > 0.08) {
-          ctx.save();
-          ctx.globalAlpha *= clamp((w - 0.08) / 0.4, 0, 1);
-          const wedge = [
-            { x: plX, y: plY },
-            { x: paX0, y: ry },
-            { x: paX1, y: ry },
-          ];
-          ctx.fillStyle = 'rgba(7, 128, 163, 0.19)';
-          fillPoly(ctx, wedge);
-          ctx.strokeStyle = COL.blue;
+        const hitTop = rayBox(rx2, pbY0, dTopX, dTopY, rx, ry, rx2, ry2);
+        const hitBot = rayBox(rx2, pbY1, dBotX, dBotY, rx, ry, rx2, ry2);
+        if (hitTop && hitBot) {
+          ctx.strokeStyle = COL.orange;
           ctx.lineWidth = 2.5;
           ctx.beginPath();
-          ctx.moveTo(plX, plY);
-          ctx.lineTo(paX0, ry);
-          ctx.moveTo(plX, plY);
-          ctx.lineTo(paX1, ry);
+          ctx.moveTo(rx2, pbY0);
+          ctx.lineTo(hitTop.x, hitTop.y);
+          ctx.moveTo(rx2, pbY1);
+          ctx.lineTo(hitBot.x, hitBot.y);
           ctx.stroke();
-          ctx.restore();
         }
 
-        // Step 2+: Camera 2 orange FOV clipped strictly through Portal B into the room
-        if (this.camAlpha > 0.02) {
-          ctx.save();
-          ctx.globalAlpha *= this.camAlpha;
+        // Smooth 60fps continuous De Casteljau transfer arc from Blue Portal to Camera 2
+        if (arcT > 0.02) {
+          const a0x = paMid + 72, a0y = ry - 26;
+          const a1x = 515, a1y = 68;
+          const a2x = camX, a2y = camY - 26;
+          const q0x = lerp(a0x, a1x, arcT), q0y = lerp(a0y, a1y, arcT);
+          const q1x = lerp(a1x, a2x, arcT), q1y = lerp(a1y, a2y, arcT);
+          const endX = lerp(q0x, q1x, arcT), endY = lerp(q0y, q1y, arcT);
 
-          // Behind wall: faint dashed orange rays from camera lens to Portal B edges
-          ctx.strokeStyle = 'rgba(212, 87, 15, 0.5)';
-          ctx.lineWidth = 2;
-          ctx.setLineDash([6, 6]);
+          ctx.save();
+          ctx.globalAlpha *= (1 - shotT * 0.7);
+          ctx.strokeStyle = COL.dim;
+          ctx.lineWidth = 2.5;
+          ctx.setLineDash([7, 7]);
           ctx.beginPath();
-          ctx.moveTo(camX, camY);
-          ctx.lineTo(rx2, pbY0);
-          ctx.moveTo(camX, camY);
-          ctx.lineTo(rx2, pbY1);
+          ctx.moveTo(a0x, a0y);
+          ctx.quadraticCurveTo(q0x, q0y, endX, endY);
           ctx.stroke();
           ctx.setLineDash([]);
 
-          // Inside room: exact ray-wall intersections from Camera 2 through Portal B edges
-          const dTopX = rx2 - camX;
-          const dTopY = pbY0 - camY;
-          const dBotX = rx2 - camX;
-          const dBotY = pbY1 - camY;
-          const hitTop = rayBox(rx2 - 0.5, pbY0, dTopX, dTopY, rx, ry, rx2, ry2);
-          const hitBot = rayBox(rx2 - 0.5, pbY1, dBotX, dBotY, rx, ry, rx2, ry2);
-          if (hitTop && hitBot) {
-            const roomPoly = [{ x: rx2, y: pbY0 }, { x: hitTop.x, y: hitTop.y }];
-            // Include room corner(s) if the two rays hit different walls (e.g., top vs left wall)
-            if (Math.abs(hitTop.y - ry) < 1 && Math.abs(hitBot.x - rx) < 1) {
-              roomPoly.push({ x: rx, y: ry });
-            } else if (Math.abs(hitTop.x - rx) < 1 && Math.abs(hitBot.y - ry2) < 1) {
-              roomPoly.push({ x: rx, y: ry2 });
-            }
-            roomPoly.push({ x: hitBot.x, y: hitBot.y }, { x: rx2, y: pbY1 });
+          const headAng = Math.atan2(endY - q0y, endX - q0x);
+          drawArrowhead(ctx, endX, endY, headAng, 12, COL.dim);
 
-            ctx.fillStyle = 'rgba(212, 87, 15, 0.16)';
-            fillPoly(ctx, roomPoly);
-            ctx.strokeStyle = COL.orange;
-            ctx.lineWidth = 2.5;
-            ctx.beginPath();
-            ctx.moveTo(rx2, pbY0);
-            ctx.lineTo(hitTop.x, hitTop.y);
-            ctx.moveTo(rx2, pbY1);
-            ctx.lineTo(hitBot.x, hitBot.y);
-            ctx.stroke();
-          }
-
-          // Transfer arc from Portal A to Portal B
-          if (this.arcProg > 0.02) {
+          if (arcT > 0.55) {
             ctx.save();
-            ctx.strokeStyle = COL.dim;
-            ctx.lineWidth = 2.5;
-            ctx.setLineDash([7, 7]);
-            ctx.beginPath();
-            const steps = 28;
-            const maxStep = Math.floor(steps * this.arcProg);
-            for (let i = 0; i <= maxStep; i++) {
-              const t = i / steps;
-              const inv = 1 - t;
-              // Quadratic Bezier from (275, 110) via (685, 65) to (700, 395)
-              const px = inv * inv * 275 + 2 * inv * t * 655 + t * t * camX;
-              const py = inv * inv * 110 + 2 * inv * t * 60 + t * t * (camY - 22);
-              if (i === 0) ctx.moveTo(px, py);
-              else ctx.lineTo(px, py);
-            }
-            ctx.stroke();
+            ctx.globalAlpha *= clamp((arcT - 0.55) / 0.35, 0, 1);
+            drawPill(ctx, 'copied angle', 435, 76, {
+              bg: '#ffffff',
+              border: COL.rule,
+              fg: COL.dim,
+              fontSize: 20,
+            });
             ctx.restore();
-
-            if (this.arcProg > 0.75) {
-              drawPill(ctx, 'copied angle', 555, 72, {
-                bg: '#ffffff',
-                border: COL.rule,
-                fg: COL.dim,
-                fontSize: 22,
-              });
-            }
           }
-
-          drawCamera(ctx, camX, camY, camAngle, COL.orange, COL.orange, 1.05);
-          drawPill(ctx, 'Camera 2', camX + 66, camY + 48, {
-            bg: '#fff6f0',
-            border: COL.orange,
-            fg: '#a84306',
-            fontSize: 22,
-          });
           ctx.restore();
         }
 
-        // Room walls with real breaks behind Portal A and Portal B
-        ctx.strokeStyle = COL.ink;
-        ctx.lineWidth = 8;
-        ctx.lineCap = 'square';
-        ctx.beginPath();
-        // North wall split around Portal A
-        ctx.moveTo(rx, ry);
-        ctx.lineTo(paX0, ry);
-        ctx.moveTo(paX1, ry);
-        ctx.lineTo(rx2, ry);
-        // East wall split around Portal B
-        ctx.lineTo(rx2, pbY0);
-        ctx.moveTo(rx2, pbY1);
-        ctx.lineTo(rx2, ry2);
-        // South & West walls
-        ctx.lineTo(rx, ry2);
-        ctx.lineTo(rx, ry);
-        ctx.stroke();
-
-        // Portals
-        ctx.fillStyle = COL.blue;
-        ctx.fillRect(paX0, ry - 7, paX1 - paX0, 14);
-        ctx.fillStyle = COL.orange;
-        ctx.fillRect(rx2 - 7, pbY0, 14, pbY1 - pbY0);
-
-        drawPill(ctx, 'BLUE PORTAL', paMid, 54, {
-          bg: '#eef9fc',
-          border: COL.blue,
-          fg: '#055e78',
-          fontSize: 22,
-        });
-        drawPill(ctx, 'ORANGE PORTAL', rx2 + 100, 304, {
+        drawCamera(ctx, camX, camY, camAngle, COL.orange, COL.orange, 1.05);
+        drawPill(ctx, 'Camera 2', camX + 82, camY, {
           bg: '#fff6f0',
           border: COL.orange,
           fg: '#a84306',
-          fontSize: 22,
+          fontSize: 21,
         });
+        ctx.restore();
+      }
 
-        // Player camera body + label
-        drawCamera(ctx, plX, plY, plAngle, COL.ink, COL.blue, 1.05);
-        drawPill(ctx, 'You', plX + 52, plY + 28, {
-          bg: '#ffffff',
-          border: COL.ink,
-          fg: COL.ink,
-          fontSize: 22,
-        });
+      // Room walls with openings at Blue & Orange Portals
+      ctx.strokeStyle = COL.ink;
+      ctx.lineWidth = 8;
+      ctx.lineCap = 'square';
+      ctx.beginPath();
+      ctx.moveTo(rx, ry);
+      ctx.lineTo(paX0, ry);
+      ctx.moveTo(paX1, ry);
+      ctx.lineTo(rx2, ry);
+      ctx.lineTo(rx2, pbY0);
+      ctx.moveTo(rx2, pbY1);
+      ctx.lineTo(rx2, ry2);
+      ctx.lineTo(rx, ry2);
+      ctx.lineTo(rx, ry);
+      ctx.stroke();
 
-        // Step 3 -> 4: Live floating RENDER TARGET card
-        if (this.cardAlpha > 0.02) {
-          const tFly = this.projT;
-          const cardW = lerp(300, 190, tFly);
-          const cardH = lerp(215, 130, tFly);
-          const cardX = lerp(735, paMid - cardW * 0.5, tFly);
-          const cardY = lerp(110 + (1 - this.cardAlpha) * 24, ry - cardH * 0.5, tFly);
+      // Glow behind Blue Portal once texture lands on it in Step 4
+      if (flyT > 0.72) {
+        const g = clamp((flyT - 0.72) / 0.28, 0, 1);
+        ctx.save();
+        ctx.globalAlpha = g * 0.35;
+        ctx.fillStyle = COL.blue;
+        ctx.fillRect(paX0 - 6, ry - 14, paX1 - paX0 + 12, 28);
+        ctx.restore();
+      }
+
+      // Portal panels
+      ctx.fillStyle = COL.blue;
+      ctx.fillRect(paX0, ry - 7, paX1 - paX0, 14);
+      ctx.fillStyle = COL.orange;
+      ctx.fillRect(rx2 - 7, pbY0, 14, pbY1 - pbY0);
+
+      drawPill(ctx, 'BLUE PORTAL', paMid, 96, {
+        bg: '#eef9fc',
+        border: COL.blue,
+        fg: '#055e78',
+        fontSize: 21,
+      });
+      drawPill(ctx, 'ORANGE PORTAL', rx2 + 95, 562, {
+        bg: '#fff6f0',
+        border: COL.orange,
+        fg: '#a84306',
+        fontSize: 21,
+      });
+
+      // Player camera body + label
+      drawCamera(ctx, plX, plY, plAngle, COL.ink, COL.blue, 1.05);
+      drawPill(ctx, 'You', plX + 48, plY + 32, {
+        bg: '#ffffff',
+        border: COL.ink,
+        fg: COL.ink,
+        fontSize: 21,
+      });
+
+      // Step 3 -> 4: Live texture card with real 1-point perspective of Camera 2's view
+      if (this.cardAlpha > 0.02) {
+        const dockFade = flyT > 0.75 ? 1 - clamp((flyT - 0.75) / 0.25, 0, 1) : 1;
+        const cAlpha = this.cardAlpha * dockFade;
+        if (cAlpha > 0.02) {
+          const cardW = lerp(356, 132, flyT);
+          const cardH = lerp(246, 46, flyT);
+          const startX = 640, startY = 56 + (1 - this.cardAlpha) * 20;
+          const endX = paMid - cardW * 0.5, endY = ry - cardH * 0.5;
+          const arcLift = Math.sin(flyT * Math.PI) * 55;
+          const cardX = lerp(startX, endX, flyT);
+          const cardY = lerp(startY, endY, flyT) - arcLift;
 
           ctx.save();
-          ctx.globalAlpha *= this.cardAlpha * (1 - this.shotAlpha);
+          ctx.globalAlpha = cAlpha;
 
-          // Connecting dashed tether to Camera 2 in Step 3
-          if (tFly < 0.3) {
+          // Tether & live packet flowing from Camera 2 to texture card during Step 3
+          if (flyT < 0.15) {
+            const tx0 = camX, ty0 = camY - 22;
+            const tx1 = startX + 180, ty1 = startY + cardH;
+            ctx.save();
+            ctx.globalAlpha *= 1 - flyT / 0.15;
             ctx.strokeStyle = COL.accent;
-            ctx.lineWidth = 2;
-            ctx.setLineDash([5, 5]);
+            ctx.lineWidth = 2.5;
+            ctx.setLineDash([6, 6]);
             ctx.beginPath();
-            ctx.moveTo(cardX + cardW * 0.5, cardY + cardH);
-            ctx.lineTo(camX, camY - 20);
+            ctx.moveTo(tx0, ty0);
+            ctx.lineTo(tx1, ty1);
             ctx.stroke();
             ctx.setLineDash([]);
+
+            const px = lerp(tx0, tx1, this.tetherFlow);
+            const py = lerp(ty0, ty1, this.tetherFlow);
+            ctx.fillStyle = COL.accent;
+            ctx.beginPath();
+            ctx.arc(px, py, 6, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.restore();
           }
 
           ctx.shadowColor = 'rgba(0, 24, 107, 0.18)';
@@ -616,72 +710,149 @@
           ctx.lineWidth = 4;
           ctx.stroke();
 
-          // Card viewport interior panning in real time with Camera 2
+          // Real perspective view computed from Camera 2's live pose
           const vx = cardX + 12;
           const vy = cardY + 12;
-          const vw = cardW - 24;
-          const vh = cardH - 58;
+          const vw = Math.max(8, cardW - 24);
+          const vh = Math.max(8, cardH - lerp(56, 20, flyT));
+
           ctx.save();
           roundedRectPath(ctx, vx, vy, vw, vh, 6);
           ctx.clip();
-          ctx.fillStyle = COL.darkCard;
+          ctx.fillStyle = '#151925';
           ctx.fillRect(vx, vy, vw, vh);
 
-          // Floor perspective & panning scene synced to swayDx / swayAng
-          const pan = (-swayDx * 0.9 - swayAng * 120) * (vw / 276);
+          // Camera basis vectors in 2D top-down space (right = (-fy, fx))
+          const fVecX = Math.cos(camAngle), fVecY = Math.sin(camAngle);
+          const rVecX = -fVecY, rVecY = fVecX;
+          const focal = vw * 0.72;
+          const horY = vy + vh * 0.45;
+
+          const projPt = (wx, wy, hOff) => {
+            const dx = wx - camX, dy = wy - camY;
+            const z = dx * fVecX + dy * fVecY;
+            const u = dx * rVecX + dy * rVecY;
+            if (z <= 20) return null;
+            return {
+              x: vx + vw * 0.5 + (u / z) * focal,
+              y: horY + (hOff / z) * focal,
+              z: z,
+            };
+          };
+
+          const flL = projPt(rx, ry2, 115) || { x: vx, y: vy + vh * 0.6 };
+          const flR = projPt(rx, ry, 115) || { x: vx + vw, y: vy + vh * 0.6 };
           ctx.fillStyle = '#252f46';
           ctx.beginPath();
           ctx.moveTo(vx, vy + vh);
-          ctx.lineTo(vx + vw * 0.18 + pan * 0.3, vy + vh * 0.56);
-          ctx.lineTo(vx + vw * 0.82 + pan * 0.3, vy + vh * 0.56);
+          ctx.lineTo(flL.x, flL.y);
+          ctx.lineTo(flR.x, flR.y);
           ctx.lineTo(vx + vw, vy + vh);
           ctx.closePath();
           ctx.fill();
 
-          // Blue cube, spinning knot, yellow cube inside Camera 2's live view
-          const s = vw / 276;
-          ctx.fillStyle = COL.l1;
-          ctx.fillRect(vx + (46 + pan * 0.85) * s, vy + 68 * s, 28 * s, 28 * s);
-          ctx.fillStyle = COL.l3;
-          ctx.fillRect(vx + (200 + pan * 0.85) * s, vy + 76 * s, 26 * s, 26 * s);
-
-          ctx.save();
-          ctx.translate(vx + (138 + pan) * s, vy + 64 * s);
-          ctx.rotate(this.knotSpin);
-          ctx.strokeStyle = '#62d6f7';
-          ctx.lineWidth = 4 * s;
+          const backTopL = horY - (flL.y - horY);
+          const backTopR = horY - (flR.y - horY);
+          ctx.fillStyle = '#21293d';
+          fillPoly(ctx, [
+            { x: vx, y: vy },
+            { x: flL.x, y: backTopL },
+            { x: flL.x, y: flL.y },
+            { x: vx, y: vy + vh },
+          ]);
+          fillPoly(ctx, [
+            { x: flR.x, y: backTopR },
+            { x: vx + vw, y: vy },
+            { x: vx + vw, y: vy + vh },
+            { x: flR.x, y: flR.y },
+          ]);
+          ctx.fillStyle = '#1b2132';
+          fillPoly(ctx, [
+            { x: flL.x, y: backTopL },
+            { x: flR.x, y: backTopR },
+            { x: flR.x, y: flR.y },
+            { x: flL.x, y: flL.y },
+          ]);
+          ctx.strokeStyle = 'rgba(255, 255, 255, 0.12)';
+          ctx.lineWidth = 1.5;
           ctx.beginPath();
-          ctx.ellipse(0, 0, 22 * s, 10 * s, 0.4, 0, Math.PI * 2);
+          ctx.moveTo(flL.x, backTopL); ctx.lineTo(flL.x, flL.y);
+          ctx.moveTo(flR.x, backTopR); ctx.lineTo(flR.x, flR.y);
+          ctx.moveTo(flL.x, flL.y); ctx.lineTo(flR.x, flR.y);
           ctx.stroke();
-          ctx.beginPath();
-          ctx.ellipse(0, 0, 22 * s, 10 * s, -0.4, 0, Math.PI * 2);
-          ctx.stroke();
-          ctx.restore();
+
+          const props = [
+            { kind: 'box', wx: blueBoxX, wy: blueBoxY, col: COL.l1, sz: 38, h: 115 },
+            { kind: 'box', wx: yellowBoxX, wy: yellowBoxY, col: COL.l3, sz: 38, h: 115 },
+            { kind: 'knot', wx: knotX, wy: knotY, sz: 54, h: 25 },
+          ];
+          const drawn = props
+            .map(p => ({ p: p, pt: projPt(p.wx, p.wy, p.h) }))
+            .filter(item => item.pt !== null)
+            .sort((a, b) => b.pt.z - a.pt.z);
+
+          drawn.forEach(({ p, pt }) => {
+            const scSize = (p.sz / pt.z) * focal;
+            if (p.kind === 'box') {
+              ctx.fillStyle = p.col;
+              ctx.fillRect(pt.x - scSize * 0.5, pt.y - scSize, scSize, scSize);
+              ctx.strokeStyle = 'rgba(255, 255, 255, 0.35)';
+              ctx.lineWidth = 1.5;
+              ctx.strokeRect(pt.x - scSize * 0.5, pt.y - scSize, scSize, scSize);
+            } else {
+              ctx.save();
+              ctx.translate(pt.x, pt.y);
+              ctx.rotate(this.knotSpin);
+              ctx.strokeStyle = '#62d6f7';
+              ctx.lineWidth = Math.max(2, scSize * 0.14);
+              ctx.beginPath();
+              ctx.ellipse(0, 0, scSize * 0.55, scSize * 0.24, 0.45, 0, Math.PI * 2);
+              ctx.stroke();
+              ctx.beginPath();
+              ctx.ellipse(0, 0, scSize * 0.55, scSize * 0.24, -0.45, 0, Math.PI * 2);
+              ctx.stroke();
+              ctx.restore();
+            }
+          });
           ctx.restore();
 
-          ctx.fillStyle = COL.accent;
-          ctx.font = '700 ' + Math.round(lerp(22, 16, tFly)) + 'px ' + FONT_MONO;
-          ctx.textAlign = 'center';
-          ctx.textBaseline = 'middle';
-          ctx.fillText('LIVE TEXTURE', cardX + cardW * 0.5, cardY + cardH - 22);
+          if (flyT < 0.55) {
+            ctx.save();
+            ctx.globalAlpha *= 1 - flyT / 0.55;
+            ctx.fillStyle = COL.accent;
+            ctx.font = '700 ' + Math.round(lerp(21, 15, flyT)) + 'px ' + FONT_MONO;
+            ctx.textAlign = 'center';
+            ctx.textBaseline = 'middle';
+            ctx.fillText('LIVE TEXTURE', cardX + cardW * 0.5, cardY + cardH - 22);
+            ctx.restore();
+          }
+
           ctx.restore();
         }
-
-        ctx.restore();
       }
 
-      // Step 4: Smoothly reveal real engine output inside a crisp cyan-framed viewport
-      if (this.shotAlpha > 0.02) {
-        const t = this.shotAlpha;
-        const fw = lerp(340, 960, t);
-        const fh = lerp(240, 580, t);
-        const fx = lerp(275 - fw * 0.5, 60, t);
-        const fy = lerp(110 - fh * 0.25, 52, t);
+      // Step 4: Crisp 16:9 engine screenshot cleanly on upper-right, linked to Blue Portal
+      if (shotT > 0.02) {
+        const fx = 556;
+        const fy = 42 + (1 - shotT) * 14;
+        const fw = 492;
+        const fh = 277;
 
         ctx.save();
-        ctx.globalAlpha = t;
-        ctx.shadowColor = 'rgba(5, 5, 5, 0.2)';
-        ctx.shadowBlur = 24;
+        ctx.globalAlpha = shotT;
+
+        ctx.strokeStyle = COL.blue;
+        ctx.lineWidth = 3;
+        ctx.setLineDash([7, 6]);
+        ctx.beginPath();
+        ctx.moveTo(paX1 + 6, ry);
+        ctx.quadraticCurveTo(420, 128, fx - 4, fy + fh * 0.48);
+        ctx.stroke();
+        ctx.setLineDash([]);
+        drawArrowhead(ctx, fx - 4, fy + fh * 0.48, 0.08, 12, COL.blue);
+
+        ctx.shadowColor = 'rgba(5, 5, 5, 0.18)';
+        ctx.shadowBlur = 22;
         ctx.shadowOffsetY = 8;
         roundedRectPath(ctx, fx, fy, fw, fh, 12);
         ctx.fillStyle = '#000000';
@@ -696,14 +867,14 @@
 
         roundedRectPath(ctx, fx, fy, fw, fh, 12);
         ctx.strokeStyle = COL.blue;
-        ctx.lineWidth = 6;
+        ctx.lineWidth = 5;
         ctx.stroke();
 
-        drawPill(ctx, "Chamber 1: Camera 2's live view mapped onto the doorway", fx + fw * 0.5, fy + fh + 42, {
+        drawPill(ctx, 'In the engine: blue doorway view', fx + fw * 0.5, fy + fh + 26, {
           bg: '#eef9fc',
           border: COL.blue,
-          fg: COL.ink,
-          fontSize: 24,
+          fg: '#055e78',
+          fontSize: 20,
         });
         ctx.restore();
       }
