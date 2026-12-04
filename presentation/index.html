@@ -1,0 +1,1396 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Portals - Three.js Presentation</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:opsz,wght@14..32,100..900&family=JetBrains+Mono:wght@400;500;700&display=swap" rel="stylesheet">
+<style>
+/* ============================================================================
+   1. FIXED 1920x1080 STAGE & VIEWPORT SCALING
+   Why: Scaling a fixed 16:9 canvas uniformly keeps SVG coordinates, typography,
+   and grid proportions identical on any laptop or classroom projector.
+   ============================================================================ */
+html, body {
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  overflow: hidden;
+  background: var(--stage-bg, #050505);
+}
+
+.deck-viewport {
+  position: fixed;
+  inset: 0;
+  overflow: hidden;
+  background: var(--stage-bg, #050505);
+}
+
+.deck-stage {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 1920px;
+  height: 1080px;
+  overflow: hidden;
+  transform-origin: 0 0;
+  background: var(--slide-bg, #ffffff);
+}
+
+.slide {
+  position: absolute;
+  inset: 0;
+  width: 1920px;
+  height: 1080px;
+  overflow: hidden;
+  display: block;
+  visibility: hidden;
+  opacity: 0;
+  pointer-events: none;
+  background: var(--slide-bg, #ffffff);
+  color: var(--ink);
+  font-family: var(--sans);
+  font-optical-sizing: auto;
+  -webkit-font-smoothing: antialiased;
+  transition: opacity 0.38s var(--ease), visibility 0.38s;
+}
+
+.slide.active {
+  visibility: visible;
+  opacity: 1;
+  pointer-events: auto;
+  z-index: 2;
+}
+
+img, video, canvas, svg {
+  max-width: 100%;
+  max-height: 100%;
+}
+
+/* ============================================================================
+   2. SWISS DESIGN TOKENS & PROJECTOR LEGIBILITY
+   Why: Minimum 32px body text and 24px labels on 1920x1080 keep everything
+   legible from the back of a lecture hall. Colours match the Three.js app.
+   ============================================================================ */
+:root {
+  --stage-bg: #050505;
+  --slide-bg: #ffffff;
+  --paper: #ffffff;
+  --paper-2: #eef0f5;
+  --ink: #050505;
+  --ink-2: #1b1b1b;
+  --dim: #444444;
+  --wall: #050505;
+  --rule: #c6c8d0;
+  --accent: #00186b;
+  --pblue: #0780a3;
+  --orange: #d4570f;
+  --red: #b52a1f;
+  --l1: #3d7dff;
+  --l2: #3ddc6a;
+  --l3: #ffd23d;
+  --l4: #ff4dd6;
+  --l5: #ff5c4d;
+  --sans: 'Inter', 'Helvetica Neue', Helvetica, Arial, sans-serif;
+  --mono: 'JetBrains Mono', Consolas, ui-monospace, monospace;
+  --ease: cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+
+.head {
+  position: absolute;
+  left: 120px;
+  right: 120px;
+  top: 48px;
+  display: grid;
+  grid-template-columns: 1fr 1fr 1fr;
+  align-items: center;
+  font: 700 24px var(--sans);
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--ink);
+  padding-bottom: 16px;
+  border-bottom: 2px solid var(--rule);
+}
+
+.head span:first-child {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+}
+
+.head .hic {
+  width: 30px;
+  height: 30px;
+  color: var(--accent);
+}
+
+.head span:nth-child(2) {
+  text-align: center;
+  color: var(--dim);
+}
+
+.head span:nth-child(3) {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+.grid {
+  position: absolute;
+  left: 120px;
+  top: 164px;
+  width: 1680px;
+  height: 820px;
+  display: grid;
+  grid-template-columns: repeat(12, 1fr);
+  grid-template-rows: repeat(12, 66px);
+  column-gap: 40px;
+}
+
+.grid > * {
+  min-width: 0;
+  min-height: 0;
+  margin: 0;
+}
+
+.eyebrow {
+  font: 700 24px/1.2 var(--sans);
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--accent);
+  align-self: start;
+}
+
+.display {
+  font: 800 168px/0.94 var(--sans);
+  letter-spacing: -0.05em;
+}
+
+.h2 {
+  font: 750 64px/1.05 var(--sans);
+  letter-spacing: -0.035em;
+  align-self: start;
+  text-wrap: balance;
+}
+
+.h2 em, .display em {
+  font-style: normal;
+  color: var(--accent);
+}
+
+.lead {
+  font: 500 34px/1.38 var(--sans);
+  letter-spacing: -0.01em;
+  color: var(--ink-2);
+  align-self: start;
+  text-wrap: pretty;
+}
+
+.note {
+  font: 500 26px/1.38 var(--sans);
+  color: var(--dim);
+  text-wrap: pretty;
+}
+
+code {
+  font-family: var(--mono);
+  font-size: 0.92em;
+  font-weight: 700;
+}
+
+.step-cue {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  padding: 16px 20px;
+  background: var(--paper-2);
+  border-left: 6px solid var(--accent);
+  font: 600 26px/1.3 var(--sans);
+  color: var(--ink);
+  align-self: end;
+}
+
+.step-cue .num {
+  flex: none;
+  width: 38px;
+  height: 38px;
+  border-radius: 50%;
+  background: var(--accent);
+  color: #ffffff;
+  display: grid;
+  place-items: center;
+  font: 700 24px var(--mono);
+}
+
+.step-dots {
+  position: absolute;
+  left: 120px;
+  bottom: 44px;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  z-index: 5;
+}
+
+.step-dot {
+  width: 13px;
+  height: 13px;
+  border-radius: 50%;
+  background: var(--rule);
+  transition: transform 0.25s var(--ease), background-color 0.25s ease;
+}
+
+.step-dot.done { background: var(--accent); }
+.step-dot.current { background: var(--accent); transform: scale(1.35); }
+
+.plate {
+  display: flex;
+  flex-direction: column;
+}
+
+.plate .img {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  overflow: hidden;
+  background: var(--paper-2);
+  border: 2px solid var(--rule);
+}
+
+.plate img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+
+.plate figcaption {
+  flex: none;
+  margin-top: 14px;
+  font: 600 24px/1.25 var(--sans);
+  color: var(--ink);
+}
+
+svg.dia {
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+}
+
+svg.dia .lbl {
+  font-family: var(--sans);
+  font-size: 24px;
+  font-weight: 700;
+  fill: var(--ink);
+}
+
+svg.dia .lb-dim { fill: var(--dim); font-weight: 600; }
+svg.dia .lb-acc { fill: var(--accent); }
+svg.dia .lb-bl  { fill: var(--pblue); }
+svg.dia .lb-or  { fill: #a84306; }
+svg.dia .lb-red { fill: var(--red); }
+svg.dia .lb-mono { font-family: var(--mono); }
+
+/* Icon facts for closing */
+.ic { width: 44px; height: 44px; color: var(--accent); flex: none; }
+.facts { display: flex; flex-direction: column; gap: 28px; align-self: start; }
+.fact { display: flex; gap: 22px; align-items: center; }
+.fact b { display: block; font: 700 32px/1.25 var(--sans); letter-spacing: -0.01em; }
+
+/* Code block (Appendix A1) */
+.code { align-self: end; background: #0e1016; padding: 24px 28px; }
+.code .file { display: flex; align-items: center; gap: 12px; font: 700 24px var(--sans); color: #c9cfdd; padding-bottom: 12px; border-bottom: 1px solid #2d313d; }
+.code pre { margin: 14px 0 0; font: 500 24px/1.6 var(--mono); color: #f4f5f8; }
+.code .o { color: #ff9d63; font-weight: 700; }
+.code .c { color: #62d6f7; font-weight: 700; }
+
+/* ============================================================================
+   3. SLIDE VISUALS & 2D CANVAS CONTAINER
+   Why: S2-S5 diagrams render on HiDPI 1080x750 HTML5 <canvas> elements driven
+   by animations.js, eliminating SVG/CSS transition-delay desyncs.
+   ============================================================================ */
+.s1.active .plate .img img {
+  animation: s1Settle 4.5s var(--ease) 0.1s both;
+}
+@keyframes s1Settle {
+  from { transform: scale(1.06); }
+  to   { transform: scale(1); }
+}
+
+.dia-canvas {
+  width: 100%;
+  height: 100%;
+  display: block;
+  object-fit: contain;
+}
+
+/* ============================================================================
+   4. PERSISTENT DEMO IFRAME LAYER & CLEAN HINTS
+   Why: One iframe stays mounted with opacity: 0 and pointer-events: none so
+   Three.js state persists between D1 and D2. Its requestAnimationFrame loop
+   is paused while hidden on slides so it never competes with slide animations.
+   ============================================================================ */
+.demo-layer {
+  position: fixed;
+  inset: 0;
+  z-index: 500;
+  opacity: 0;
+  pointer-events: none;
+  background: #000000;
+  transition: opacity 0.35s var(--ease);
+}
+
+.demo-layer.active {
+  opacity: 1;
+  pointer-events: auto;
+}
+
+.demo-frame {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  border: 0;
+  display: block;
+  background: #000000;
+}
+
+.demo-fallback {
+  position: absolute;
+  inset: 0;
+  display: none;
+  background: #000000;
+}
+
+.demo-fallback.show {
+  display: block;
+}
+
+.demo-fallback video,
+.demo-fallback img {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  display: block;
+}
+
+.demo-hints {
+  position: fixed;
+  left: 50%;
+  bottom: 22px;
+  transform: translateX(-50%);
+  z-index: 510;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 12px;
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity 0.25s ease;
+}
+
+.demo-layer.active .demo-hints {
+  opacity: 1;
+}
+
+.hint-chip {
+  padding: 10px 18px;
+  background: rgba(10, 12, 18, 0.84);
+  border: 1.5px solid rgba(255, 255, 255, 0.22);
+  color: #ffffff;
+  font: 600 20px/1.2 var(--sans);
+  backdrop-filter: blur(6px);
+  white-space: nowrap;
+}
+
+.hint-chip strong {
+  font-family: var(--mono);
+  color: #62d6f7;
+  margin-right: 8px;
+}
+
+.demo-loading-cover {
+  position: absolute;
+  inset: 0;
+  background: #050505;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.2s ease;
+  z-index: 505;
+}
+
+.demo-loading-cover.show {
+  opacity: 1;
+}
+
+/* ============================================================================
+   5. DECK PROGRESS BAR & OPTIONAL ELAPSED CLOCK (KEY T)
+   ============================================================================ */
+.progress {
+  position: fixed;
+  left: 0;
+  bottom: 0;
+  height: 6px;
+  background: var(--accent);
+  z-index: 600;
+  transition: width 0.35s var(--ease);
+}
+
+.elapsed-clock {
+  position: fixed;
+  top: 20px;
+  right: 24px;
+  z-index: 600;
+  padding: 8px 16px;
+  background: rgba(10, 12, 18, 0.85);
+  color: #ffffff;
+  font: 700 22px/1 var(--mono);
+  border: 1.5px solid rgba(255, 255, 255, 0.22);
+  display: none;
+  pointer-events: none;
+}
+
+.elapsed-clock.show {
+  display: block;
+}
+
+.rv { opacity: 0; }
+.slide.active .rv {
+  animation: rise 0.6s var(--ease) var(--d, 0s) both;
+}
+
+.wipe .img { clip-path: inset(0); }
+.slide.active .wipe .img {
+  animation: wipe 0.85s cubic-bezier(0.7, 0, 0.2, 1) var(--d, 0.08s) both;
+}
+
+@keyframes rise {
+  from { opacity: 0; transform: translateY(18px); }
+  to   { opacity: 1; transform: none; }
+}
+
+@keyframes wipe {
+  from { clip-path: inset(0 0 100% 0); }
+  to   { clip-path: inset(0); }
+}
+
+html.reduced-motion *,
+html.reduced-motion *::before,
+html.reduced-motion *::after {
+  animation-duration: 0.01ms !important;
+  transition-duration: 0.01ms !important;
+}
+html.reduced-motion .rv { opacity: 1 !important; }
+html.reduced-motion .wipe .img { clip-path: inset(0) !important; }
+</style>
+</head>
+<body>
+
+<div class="deck-viewport">
+  <div class="deck-stage">
+
+    <!-- ====================================================================
+         S1: TITLE (Target: 0:10)
+         SPEAKER NOTE:
+         "Hi everyone. Our Three.js project is Portals: you look through a
+         doorway, walk into it, and come out somewhere else in real time."
+         ==================================================================== -->
+    <section class="slide s1 active" data-slide-id="S1" data-section="Introduction" data-steps="0">
+      <div class="head">
+        <span>
+          <svg class="hic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M10 21H2"/><path d="M10 3H7a2 2 0 0 0-2 2v16"/><path d="M14 12h.01"/><path d="M19 21V5a2 2 0 0 0-1.675-1.974l-6.163-1.013A1 1 0 0 0 10 3v18a1 1 0 0 0 1.124.992z"/><path d="M22 21h-3"/>
+          </svg>
+          Portals
+        </span>
+        <span>Introduction</span>
+        <span class="pg"></span>
+      </div>
+      <div class="grid">
+        <p class="eyebrow rv" style="grid-area: 2 / 1 / 3 / 6; --d: 0.05s;">Three.js &amp; WebGL Project</p>
+        <h1 class="display rv" style="grid-area: 3 / 1 / 6 / 6; --d: 0.12s;">Portals</h1>
+        <p class="lead rv" style="grid-area: 6 / 1 / 9 / 6; --d: 0.2s;">Look through a doorway, walk into it, and come out somewhere else in real time.</p>
+        <div class="rv" style="grid-area: 10 / 1 / 13 / 6; --d: 0.28s; align-self: end; border-top: 2px solid var(--rule); padding-top: 20px;">
+          <p class="note" style="font-weight: 700; color: var(--ink); font-size: 28px; line-height: 1.35; margin: 0;">Adam Achoubir &amp; Youssef Akhroub</p>
+        </div>
+        <figure class="plate wipe" style="grid-area: 1 / 6 / 13 / 13; --d: 0.16s;">
+          <div class="img">
+            <img src="assets/c2-depth3.jpg" alt="Infinite Mirror Hallway at recursion depth 3">
+          </div>
+        </figure>
+      </div>
+    </section>
+
+    <!-- ====================================================================
+         S2: THE TRICK (Target: 0:40) + D1 DEMO (Target: 0:30)
+         SPEAKER NOTE (S2):
+         - Entry: "We never actually cut a hole in the wall."
+         - Step 1: "As you walk toward the blue doorway, the engine tracks where you are."
+         - Step 2: "A second camera stands behind the orange exit, copying your angle."
+         - Step 3: "We save what that camera sees as a live texture."
+         - Step 4: "And paint it onto the doorway using the same lens, so it reads like depth instead of a flat TV."
+         - Step 5 (D1): Walk through the blue portal in Chamber 1.
+         ==================================================================== -->
+    <section class="slide s2" data-slide-id="S2" data-section="The trick" data-steps="4" data-demo="d1">
+      <div class="head">
+        <span>
+          <svg class="hic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M10 21H2"/><path d="M10 3H7a2 2 0 0 0-2 2v16"/><path d="M14 12h.01"/><path d="M19 21V5a2 2 0 0 0-1.675-1.974l-6.163-1.013A1 1 0 0 0 10 3v18a1 1 0 0 0 1.124.992z"/><path d="M22 21h-3"/>
+          </svg>
+          Portals
+        </span>
+        <span>The trick</span>
+        <span class="pg"></span>
+      </div>
+      <div class="grid">
+        <p class="eyebrow rv" style="grid-area: 1 / 1 / 2 / 5; --d: 0.05s;">The illusion</p>
+        <h2 class="h2 rv" style="grid-area: 2 / 1 / 5 / 5; --d: 0.12s;">No hole in <em>the wall</em></h2>
+        <p class="lead rv" style="grid-area: 5 / 1 / 8 / 5; --d: 0.2s;">Each doorway is a flat wall panel showing a live camera feed from the other portal.</p>
+        <p class="note rv" style="grid-area: 8 / 1 / 10 / 5; --d: 0.28s;">Both cameras share the same lens, so it looks like a real opening instead of a flat TV.</p>
+        <div class="step-cue rv" id="s2Cue" style="grid-area: 10 / 1 / 12 / 5; --d: 0.34s;">
+          <span class="num" id="s2CueNum">0</span>
+          <span id="s2CueText">Chamber 1 from above</span>
+        </div>
+
+        <canvas class="dia-canvas" id="canvas-s2" style="grid-area: 1 / 5 / 13 / 13;" aria-label="Top-down room showing player, live second camera behind exit, texture feed, and doorway view"></canvas>
+      </div>
+      <div class="step-dots" aria-hidden="true"></div>
+    </section>
+
+    <!-- ====================================================================
+         S3: THE WALL PROBLEM (Target: 0:50) + D2 DEMO (Target: 0:20)
+         Physics fix: Camera 2 looks obliquely (-22 deg) into the vertical
+         exit portal, so its STANDARD near plane starts perpendicular (-22 deg)
+         to its view axis and TILTS + SLIDES onto the vertical portal (0 deg).
+         SPEAKER NOTE (S3):
+         - Entry: "Here is the catch: Camera 2 has to sit behind the exit wall."
+         - Step 1: "We put a red decoy block behind that wall, and Camera 2 hits it instead of the room."
+         - Step 2: "Every camera already has a cutoff plane just in front of its lens."
+         - Step 3: "Using Eric Lengyel's method (2004), we edit row 3 of the projection matrix so that cutoff tilts onto the doorway, and the GPU drops anything behind it."
+         - Step 4: "Real result in Chamber 1: clipping off versus clipping on."
+         - Step 5 (D2): Press O live in Chamber 1.
+         ==================================================================== -->
+    <section class="slide s3" data-slide-id="S3" data-section="The wall problem" data-steps="4" data-demo="d2">
+      <div class="head">
+        <span>
+          <svg class="hic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M10 21H2"/><path d="M10 3H7a2 2 0 0 0-2 2v16"/><path d="M14 12h.01"/><path d="M19 21V5a2 2 0 0 0-1.675-1.974l-6.163-1.013A1 1 0 0 0 10 3v18a1 1 0 0 0 1.124.992z"/><path d="M22 21h-3"/>
+          </svg>
+          Portals
+        </span>
+        <span>The wall problem</span>
+        <span class="pg"></span>
+      </div>
+      <div class="grid">
+        <p class="eyebrow rv" style="grid-area: 1 / 1 / 2 / 5; --d: 0.05s;">Camera 2's blind spot</p>
+        <h2 class="h2 rv" style="grid-area: 2 / 1 / 5 / 5; --d: 0.12s;">The wall gets in <em>the way</em></h2>
+        <p class="lead rv" style="grid-area: 5 / 1 / 8 / 5; --d: 0.2s;">Camera 2 sits behind the exit wall, so objects back there block what it sees.</p>
+        <p class="note rv" style="grid-area: 8 / 1 / 10 / 5; --d: 0.26s;">We tilt the near cutoff onto the doorway (Eric Lengyel, 2004) so the GPU skips everything behind it.</p>
+        <div class="step-cue rv" id="s3Cue" style="grid-area: 10 / 1 / 12 / 5; --d: 0.32s;">
+          <span class="num" id="s3CueNum">0</span>
+          <span id="s3CueText">Camera 2 sits behind the exit wall</span>
+        </div>
+
+        <canvas class="dia-canvas" id="canvas-s3" style="grid-area: 1 / 5 / 13 / 13;" aria-label="Near cutoff plane starting perpendicular to tilted camera 2, then tilting onto the vertical exit portal"></canvas>
+      </div>
+      <div class="step-dots" aria-hidden="true"></div>
+    </section>
+
+    <!-- ====================================================================
+         S4: PORTALS INSIDE PORTALS (Target: 0:35) + D3 DEMO (Target: 0:50)
+         SPEAKER NOTE (S4):
+         - Entry: "When portals face each other, each view opens another copy inside it."
+         - Step 1: "We let that repeat up to 5 levels deep, tinted by depth if we press L."
+         - Step 2: "To draw it, we render the deepest level first and pass each image outward until it hits your screen."
+         - Step 3: "Keys 1 to 5 change the depth live; default is 3."
+         - Step 4 (D3): Switch cleanly to Chamber 2 (Infinite Mirror Hallway).
+         ==================================================================== -->
+    <section class="slide s4" data-slide-id="S4" data-section="Portals inside portals" data-steps="3" data-demo="d3">
+      <div class="head">
+        <span>
+          <svg class="hic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M10 21H2"/><path d="M10 3H7a2 2 0 0 0-2 2v16"/><path d="M14 12h.01"/><path d="M19 21V5a2 2 0 0 0-1.675-1.974l-6.163-1.013A1 1 0 0 0 10 3v18a1 1 0 0 0 1.124.992z"/><path d="M22 21h-3"/>
+          </svg>
+          Portals
+        </span>
+        <span>Recursion</span>
+        <span class="pg"></span>
+      </div>
+      <div class="grid">
+        <p class="eyebrow rv" style="grid-area: 1 / 1 / 2 / 5; --d: 0.05s;">Facing portals</p>
+        <h2 class="h2 rv" style="grid-area: 2 / 1 / 5 / 5; --d: 0.12s;">Portals <em>inside</em> portals</h2>
+        <p class="lead rv" style="grid-area: 5 / 1 / 8 / 5; --d: 0.2s;">We draw the deepest view first, then pass each picture outward up to your screen.</p>
+        <p class="note rv" style="grid-area: 8 / 1 / 10 / 5; --d: 0.28s;">We stop at 5 bounces (default 3) and skip any doorway you cannot see.</p>
+        <div class="step-cue rv" id="s4Cue" style="grid-area: 10 / 1 / 12 / 5; --d: 0.34s;">
+          <span class="num" id="s4CueNum">0</span>
+          <span id="s4CueText">Looking straight into a portal</span>
+        </div>
+
+        <canvas class="dia-canvas" id="canvas-s4" style="grid-area: 1 / 5 / 13 / 13;" aria-label="Five nested portal frames rendering deepest-first outward to the screen and depth keys 1 to 5"></canvas>
+      </div>
+      <div class="step-dots" aria-hidden="true"></div>
+    </section>
+
+    <!-- ====================================================================
+         S5: SEAMLESS CROSSING (Target: 0:30, DROPPABLE IF RUNNING LONG)
+         SPEAKER NOTE (S5):
+         [DROPPABLE: skip past S5 if elapsed clock is past 04:40 after D3]
+         - Entry: "To teleport cleanly without glitches, we check the whole step."
+         - Step 1: "We test the line from your last frame to this frame against the doorway plane so fast movement never slips past."
+         - Step 2: "And instead of a paper-thin surface, each portal is a 15 cm box so the wall never flashes right as your camera steps across."
+         ==================================================================== -->
+    <section class="slide s5" data-slide-id="S5" data-section="Seamless crossing" data-steps="2" data-droppable="true">
+      <div class="head">
+        <span>
+          <svg class="hic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M10 21H2"/><path d="M10 3H7a2 2 0 0 0-2 2v16"/><path d="M14 12h.01"/><path d="M19 21V5a2 2 0 0 0-1.675-1.974l-6.163-1.013A1 1 0 0 0 10 3v18a1 1 0 0 0 1.124.992z"/><path d="M22 21h-3"/>
+          </svg>
+          Portals
+        </span>
+        <span>Seamless crossing</span>
+        <span class="pg"></span>
+      </div>
+      <div class="grid">
+        <p class="eyebrow rv" style="grid-area: 1 / 1 / 2 / 5; --d: 0.05s;">Stepping across</p>
+        <h2 class="h2 rv" style="grid-area: 2 / 1 / 5 / 5; --d: 0.12s;">Check the <em>whole step</em></h2>
+        <p class="lead rv" style="grid-area: 5 / 1 / 8 / 5; --d: 0.2s;">Moving fast can skip a flat doorway in one frame, so we test the line from last frame.</p>
+        <p class="note rv" style="grid-area: 8 / 1 / 10 / 5; --d: 0.26s;">Teleporting runs before rendering, and a 15 cm box stops wall flashes up close.</p>
+        <div class="step-cue rv" id="s5Cue" style="grid-area: 10 / 1 / 12 / 5; --d: 0.32s;">
+          <span class="num" id="s5CueNum">0</span>
+          <span id="s5CueText">Doorway line between front and back</span>
+        </div>
+
+        <canvas class="dia-canvas" id="canvas-s5" style="grid-area: 1 / 5 / 13 / 13;" aria-label="Line-segment crossing test and 15 cm portal box cross-section"></canvas>
+      </div>
+      <div class="step-dots" aria-hidden="true"></div>
+    </section>
+
+    <!-- ====================================================================
+         S6: CLOSING (Target: 0:20)
+         ==================================================================== -->
+    <section class="slide" data-slide-id="S6" data-section="Closing" data-steps="0">
+      <div class="head">
+        <span>
+          <svg class="hic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M10 21H2"/><path d="M10 3H7a2 2 0 0 0-2 2v16"/><path d="M14 12h.01"/><path d="M19 21V5a2 2 0 0 0-1.675-1.974l-6.163-1.013A1 1 0 0 0 10 3v18a1 1 0 0 0 1.124.992z"/><path d="M22 21h-3"/>
+          </svg>
+          Portals
+        </span>
+        <span>Closing</span>
+        <span class="pg"></span>
+      </div>
+      <div class="grid">
+        <h2 class="display rv" style="grid-area: 4 / 1 / 9 / 8; --d: 0.08s; align-self: center; font-size: 156px;">Thank <em>you</em></h2>
+
+        <figure class="plate wipe" style="grid-area: 1 / 8 / 13 / 13; --d: 0.16s;">
+          <div class="img">
+            <img src="assets/c2-close5.jpg" alt="Infinite Mirror Hallway at depth 5">
+          </div>
+        </figure>
+      </div>
+    </section>
+
+    <!-- ====================================================================
+         APPENDIX (Q&A ONLY - NOT COUNTED IN TIMED DECK)
+         ==================================================================== -->
+    <section class="slide" data-slide-id="A1" data-appendix="true" data-section="Appendix: Shader" data-steps="0">
+      <div class="head">
+        <span>Portals</span>
+        <span>Appendix: Shader</span>
+        <span class="pg"></span>
+      </div>
+      <div class="grid">
+        <p class="eyebrow rv" style="grid-area: 1 / 1 / 2 / 6; --d: 0.04s;">src/portal/portalShader.js</p>
+        <h2 class="h2 rv" style="grid-area: 2 / 1 / 5 / 6; --d: 0.1s;">Matching pixels <em>directly</em></h2>
+        <p class="lead rv" style="grid-area: 5 / 1 / 8 / 6; --d: 0.16s;">Instead of stretching UVs onto the door, the shader looks up the texture at each pixel's screen position.</p>
+        <div class="code rv" style="grid-area: 8 / 1 / 12 / 6; --d: 0.22s;">
+          <div class="file">Fragment shader</div>
+          <pre>vec2 uv = gl_FragCoord.xy / <span class="o">uRes</span>;
+vec3 c  = texture2D(map, uv).rgb;
+c = mix(c, <span class="c">uTint</span>, 0.06);</pre>
+        </div>
+        <figure class="plate wipe" style="grid-area: 1 / 6 / 13 / 13; --d: 0.15s;">
+          <div class="img">
+            <img src="assets/c1-portal.jpg" alt="Portal rendered with screen-space shader">
+          </div>
+          <figcaption>No UV stretching even when standing inches away</figcaption>
+        </figure>
+      </div>
+    </section>
+
+    <section class="slide" data-slide-id="A2" data-appendix="true" data-section="Appendix: Architecture" data-steps="0">
+      <div class="head">
+        <span>Portals</span>
+        <span>Appendix: Architecture</span>
+        <span class="pg"></span>
+      </div>
+      <div class="grid">
+        <p class="eyebrow rv" style="grid-area: 1 / 1 / 2 / 5; --d: 0.04s;">Plain ES6 modules</p>
+        <h2 class="h2 rv" style="grid-area: 2 / 1 / 5 / 5; --d: 0.1s;">How the code is <em>organized</em></h2>
+        <p class="lead rv" style="grid-area: 5 / 1 / 9 / 5; --d: 0.16s;">Plain ES6 modules with no build step. Three.js loads directly through an import map.</p>
+
+        <svg class="dia" style="grid-area: 1 / 5 / 13 / 13;" viewBox="0 0 1100 792" aria-label="Source module layout under src/">
+          <rect x="410" y="30" width="280" height="90" fill="#eef0f5" stroke="#00186b" stroke-width="4"/>
+          <text x="550" y="72" text-anchor="middle" class="lbl lb-acc lb-mono">main.js</text>
+          <text x="550" y="102" text-anchor="middle" class="lbl lb-dim">loop + wiring</text>
+
+          <rect x="760" y="30" width="280" height="90" fill="#eef0f5" stroke="#050505" stroke-width="3"/>
+          <text x="900" y="72" text-anchor="middle" class="lbl lb-mono">config.js</text>
+          <text x="900" y="102" text-anchor="middle" class="lbl lb-dim">constants</text>
+          <line x1="690" y1="75" x2="760" y2="75" stroke="#050505" stroke-width="3"/>
+
+          <path d="M 550 120 V 170 M 110 170 H 990 M 110 170 V 210 M 330 170 V 210 M 550 170 V 210 M 770 170 V 210 M 990 170 V 210" fill="none" stroke="#050505" stroke-width="3"/>
+
+          <g transform="translate(20, 210)">
+            <rect width="180" height="440" fill="#fafbfe" stroke="#00186b" stroke-width="4"/>
+            <text x="90" y="46" text-anchor="middle" class="lbl lb-acc lb-mono">portal/</text>
+            <line x1="16" y1="70" x2="164" y2="70" stroke="#c6c8d0" stroke-width="2"/>
+            <text x="90" y="120" text-anchor="middle" class="lbl">Portal</text>
+            <text x="90" y="180" text-anchor="middle" class="lbl">Renderer</text>
+            <text x="90" y="240" text-anchor="middle" class="lbl">oblique</text>
+            <text x="90" y="300" text-anchor="middle" class="lbl">shader</text>
+          </g>
+
+          <g transform="translate(240, 210)">
+            <rect width="180" height="440" fill="#ffffff" stroke="#050505" stroke-width="3"/>
+            <text x="90" y="46" text-anchor="middle" class="lbl lb-mono">player/</text>
+            <line x1="16" y1="70" x2="164" y2="70" stroke="#c6c8d0" stroke-width="2"/>
+            <text x="90" y="120" text-anchor="middle" class="lbl">Player</text>
+            <text x="90" y="180" text-anchor="middle" class="lbl">Input</text>
+            <text x="90" y="240" text-anchor="middle" class="lbl">Avatar</text>
+          </g>
+
+          <g transform="translate(460, 210)">
+            <rect width="180" height="440" fill="#ffffff" stroke="#050505" stroke-width="3"/>
+            <text x="90" y="46" text-anchor="middle" class="lbl lb-mono">world/</text>
+            <line x1="16" y1="70" x2="164" y2="70" stroke="#c6c8d0" stroke-width="2"/>
+            <text x="90" y="120" text-anchor="middle" class="lbl">room</text>
+            <text x="90" y="180" text-anchor="middle" class="lbl">props</text>
+            <text x="90" y="240" text-anchor="middle" class="lbl">chambers</text>
+            <text x="90" y="300" text-anchor="middle" class="lbl">Manager</text>
+          </g>
+
+          <g transform="translate(680, 210)">
+            <rect width="180" height="440" fill="#ffffff" stroke="#050505" stroke-width="3"/>
+            <text x="90" y="46" text-anchor="middle" class="lbl lb-mono">debug/</text>
+            <line x1="16" y1="70" x2="164" y2="70" stroke="#c6c8d0" stroke-width="2"/>
+            <text x="90" y="120" text-anchor="middle" class="lbl">BirdsEye</text>
+            <text x="90" y="180" text-anchor="middle" class="lbl">Frustum</text>
+            <text x="90" y="240" text-anchor="middle" class="lbl">Readout</text>
+          </g>
+
+          <g transform="translate(900, 210)">
+            <rect width="180" height="440" fill="#ffffff" stroke="#050505" stroke-width="3"/>
+            <text x="90" y="46" text-anchor="middle" class="lbl lb-mono">ui/</text>
+            <line x1="16" y1="70" x2="164" y2="70" stroke="#c6c8d0" stroke-width="2"/>
+            <text x="90" y="120" text-anchor="middle" class="lbl">Hud</text>
+          </g>
+        </svg>
+      </div>
+    </section>
+
+    <section class="slide" data-slide-id="A3" data-appendix="true" data-section="Appendix: Split Glass" data-steps="0">
+      <div class="head">
+        <span>Portals</span>
+        <span>Appendix: Split Glass</span>
+        <span class="pg"></span>
+      </div>
+      <div class="grid">
+        <p class="eyebrow rv" style="grid-area: 1 / 1 / 2 / 7; --d: 0.04s;">Chamber 3</p>
+        <h2 class="h2 rv" style="grid-area: 2 / 1 / 4 / 7; --d: 0.1s;">The <em>split glass</em> room</h2>
+        <p class="lead rv" style="grid-area: 2 / 7 / 4 / 13; --d: 0.16s;">You can see right through the glass wall, but collision stops you, so the two portals are the only way across.</p>
+
+        <figure class="plate wipe" style="grid-area: 4 / 1 / 13 / 8; --d: 0.2s;">
+          <div class="img">
+            <img src="assets/c3-portal.jpg" alt="Cool side looking into the blue portal">
+          </div>
+          <figcaption>Blue side looking through the portal into the warm half</figcaption>
+        </figure>
+
+        <figure class="plate wipe" style="grid-area: 4 / 8 / 13 / 13; --d: 0.28s;">
+          <div class="img">
+            <img src="assets/c3-lookback.jpg" alt="Warm side looking back through the glass wall">
+          </div>
+          <figcaption>Warm side looking back through the glass wall</figcaption>
+        </figure>
+      </div>
+    </section>
+
+  </div>
+</div>
+
+<!-- Persistent live demo iframe (hidden with opacity: 0 and paused rAF on slides) -->
+<div class="demo-layer" id="demoLayer" aria-hidden="true">
+  <iframe class="demo-frame" id="demoFrame" title="Portals live Three.js demo"></iframe>
+  <div class="demo-loading-cover" id="demoLoadingCover"></div>
+  <div class="demo-fallback" id="demoFallback"></div>
+  <div class="demo-hints" id="demoHints"></div>
+</div>
+
+<div class="progress" id="progress"></div>
+<div class="elapsed-clock" id="elapsedClock">00:00</div>
+
+<script src="animations.js"></script>
+<script>
+/* ============================================================================
+   PORTALS PRESENTATION CONTROLLER
+   Handles:
+   1. 1920x1080 viewport scaling
+   2. Timed slides (S1-S6) vs Q&A Appendix (A1-A3)
+   3. Delegating S2-S5 visual steps to window.DeckAnims (animations.js)
+   4. Persistent single-iframe live demo with hookAndPauseIframeRAF gate
+   ============================================================================ */
+
+(function () {
+  'use strict';
+
+  const STAGE_W = 1920;
+  const STAGE_H = 1080;
+  const URL_PARAMS = new URLSearchParams(window.location.search);
+  const REDUCED_MOTION = URL_PARAMS.get('reduced') === '1';
+  if (REDUCED_MOTION) document.documentElement.classList.add('reduced-motion');
+  const DEMO_OFF_PARAM = URL_PARAMS.get('demo') === 'off';
+
+  const stage = document.querySelector('.deck-stage');
+  const allSlides = Array.from(document.querySelectorAll('.slide'));
+  const mainSlides = allSlides.filter(s => s.dataset.appendix !== 'true');
+  const appendixSlides = allSlides.filter(s => s.dataset.appendix === 'true');
+  const progressBar = document.getElementById('progress');
+  const elapsedClockEl = document.getElementById('elapsedClock');
+
+  const demoLayer = document.getElementById('demoLayer');
+  const demoFrame = document.getElementById('demoFrame');
+  const demoLoadingCover = document.getElementById('demoLoadingCover');
+  const demoFallback = document.getElementById('demoFallback');
+  const demoHints = document.getElementById('demoHints');
+
+  const STEP_CUES = {
+    S2: [
+      'Chamber 1 from above',
+      'You walk toward the blue portal',
+      'Camera 2 copies your view behind the exit',
+      'Camera 2 saves its view as a live texture',
+      'That texture is painted onto the blue doorway',
+    ],
+    S3: [
+      'Camera 2 sits behind the exit wall',
+      'A red decoy slab blocks the lens',
+      'Normally, the camera only cuts off right near the lens',
+      'Tilt that cutoff plane onto the exit doorway',
+      'Real engine: clipping off vs. on (O key)',
+    ],
+    S4: [
+      'Looking straight into a portal',
+      'Facing portals nest one inside the next',
+      'Deepest room renders first, then works outward',
+      'Keys 1 to 5 set bounce depth (default 3)',
+    ],
+    S5: [
+      'Doorway line between front and back',
+      'Test the path from last frame (p0) to now (p1)',
+      'A 15 cm box stops near-plane wall flashes',
+    ],
+  };
+
+  const DEMO_CONFIG = {
+    d1: {
+      title: 'Chamber 1 - Portal Illusion',
+      chamberIndex: 0,
+      resetPose: false,
+      ensureOblique: true,
+      fallbackVideo: 'assets/fallback/d1.mp4',
+      fallbackImage: 'assets/c1-portal.jpg',
+      chips: [{ key: 'WASD', text: 'walk into the blue doorway' }],
+    },
+    d2: {
+      title: 'Chamber 1 - Oblique Clipping',
+      chamberIndex: 0,
+      resetPose: false,
+      ensureOblique: null,
+      fallbackVideo: 'assets/fallback/d2.mp4',
+      fallbackImage: 'assets/c1-oblique-off.jpg',
+      chips: [{ key: 'O', text: 'toggle clipping on / off' }],
+    },
+    d3: {
+      title: 'Chamber 2 - Infinite Mirror Hallway',
+      chamberIndex: 1,
+      resetPose: true,
+      ensureOblique: true,
+      fallbackVideo: 'assets/fallback/d3.mp4',
+      fallbackImage: 'assets/c2-depth3.jpg',
+      chips: [
+        { key: '1, 3, 5', text: 'bounce depth' },
+        { key: 'L', text: 'level colours' },
+        { key: 'V', text: 'top-down view' },
+      ],
+    },
+  };
+
+  // ---- Stage scaling ------------------------------------------------------
+  function fitStage() {
+    const scale = Math.min(window.innerWidth / STAGE_W, window.innerHeight / STAGE_H);
+    const offsetX = (window.innerWidth - STAGE_W * scale) / 2;
+    const offsetY = (window.innerHeight - STAGE_H * scale) / 2;
+    stage.style.transform = `translate(${offsetX}px, ${offsetY}px) scale(${scale})`;
+  }
+  window.addEventListener('resize', fitStage);
+  fitStage();
+
+  // ---- Page numbers & step dots -------------------------------------------
+  const mainTotalStr = String(mainSlides.length).padStart(2, '0');
+  mainSlides.forEach((slide, idx) => {
+    const pg = slide.querySelector('.pg');
+    if (pg) pg.textContent = String(idx + 1).padStart(2, '0') + ' / ' + mainTotalStr;
+  });
+
+  const appTotalStr = String(appendixSlides.length);
+  appendixSlides.forEach((slide, idx) => {
+    const pg = slide.querySelector('.pg');
+    if (pg) pg.textContent = 'APPENDIX ' + (idx + 1) + ' / ' + appTotalStr;
+  });
+
+  function renderStepDots(slide, currentStep) {
+    const container = slide.querySelector('.step-dots');
+    if (!container) return;
+    const maxSteps = parseInt(slide.dataset.steps || '0', 10);
+    container.replaceChildren();
+    if (maxSteps === 0) return;
+
+    for (let i = 0; i <= maxSteps; i++) {
+      const dot = document.createElement('span');
+      dot.className = 'step-dot';
+      if (i < currentStep) dot.classList.add('done');
+      if (i === currentStep && !demoState.active) dot.classList.add('current');
+      container.appendChild(dot);
+    }
+  }
+
+  function applyStepState(slide, step, prevStep, instant) {
+    const id = slide.dataset.slideId;
+    const cues = STEP_CUES[id];
+    if (cues) {
+      const numEl = document.getElementById(id.toLowerCase() + 'CueNum');
+      const txtEl = document.getElementById(id.toLowerCase() + 'CueText');
+      if (numEl) numEl.textContent = String(step);
+      if (txtEl) txtEl.textContent = cues[step] || cues[0];
+    }
+    if (window.DeckAnims) {
+      window.DeckAnims.set(id, step, !!instant);
+    }
+    renderStepDots(slide, step);
+  }
+
+  // ---- Persistent Demo Mode & Hidden rAF Loop Gate ------------------------
+  const demoState = {
+    active: false,
+    currentId: null,
+    ready: false,
+    failed: false,
+    listenersAttachedToDoc: null,
+  };
+
+  const demoLoop = {
+    hooked: false,
+    paused: false,
+    origRAF: null,
+    pendingCb: null,
+  };
+
+  function hookAndPauseIframeRAF(cw) {
+    if (!cw || demoLoop.hooked) return;
+    demoLoop.origRAF = cw.requestAnimationFrame.bind(cw);
+    demoLoop.hooked = true;
+    // Allow 180ms so Three.js compiles shaders & draws frame 1 before pausing while hidden
+    setTimeout(() => {
+      cw.requestAnimationFrame = function gatedDemoRAF(cb) {
+        if (demoLoop.paused) {
+          demoLoop.pendingCb = cb;
+          return 0;
+        }
+        return demoLoop.origRAF(cb);
+      };
+      if (!demoState.active) {
+        demoLoop.paused = true;
+      }
+    }, 180);
+  }
+
+  function pauseDemoLoop() {
+    if (!demoLoop.hooked) return;
+    demoLoop.paused = true;
+  }
+
+  function resumeDemoLoop() {
+    if (!demoLoop.hooked) return;
+    demoLoop.paused = false;
+    if (demoLoop.pendingCb) {
+      const cb = demoLoop.pendingCb;
+      demoLoop.pendingCb = null;
+      demoLoop.origRAF(cb);
+    }
+  }
+
+  function initDemoIframe() {
+    if (DEMO_OFF_PARAM || window.location.protocol === 'file:') {
+      demoState.failed = true;
+      return;
+    }
+
+    demoFrame.src = '../index.html?chamber=1';
+
+    const loadTimer = setTimeout(() => {
+      if (!demoState.ready) demoState.failed = true;
+    }, 7000);
+
+    demoFrame.addEventListener('error', () => {
+      clearTimeout(loadTimer);
+      demoState.failed = true;
+    });
+
+    demoFrame.addEventListener('load', () => {
+      try {
+        const cw = demoFrame.contentWindow;
+        const cd = demoFrame.contentDocument;
+        const pollStart = Date.now();
+        const checkReady = () => {
+          if (cw && cw.game && cw.game.chambers) {
+            clearTimeout(loadTimer);
+            demoState.ready = true;
+            demoState.failed = false;
+            attachIframeKeyListeners(cw, cd);
+            hookAndPauseIframeRAF(cw);
+            return;
+          }
+          if (Date.now() - pollStart < 4000) {
+            setTimeout(checkReady, 100);
+          } else {
+            clearTimeout(loadTimer);
+            demoState.failed = true;
+          }
+        };
+        checkReady();
+      } catch (err) {
+        clearTimeout(loadTimer);
+        demoState.failed = true;
+      }
+    });
+  }
+
+  function handleDemoKey(event) {
+    if (!demoState.active) return;
+    if (event.code === 'PageDown' || event.key === 'PageDown') {
+      event.preventDefault();
+      event.stopImmediatePropagation();
+      exitDemo(true);
+    } else if (event.code === 'PageUp' || event.key === 'PageUp') {
+      event.preventDefault();
+      event.stopImmediatePropagation();
+      exitDemo(false);
+    }
+  }
+
+  function attachIframeKeyListeners(cw, cd) {
+    if (!cw || demoState.listenersAttachedToDoc === cd) return;
+    demoState.listenersAttachedToDoc = cd;
+    cw.addEventListener('keydown', handleDemoKey, { capture: true });
+    if (cd) cd.addEventListener('keydown', handleDemoKey, { capture: true });
+  }
+
+  window.addEventListener('keydown', handleDemoKey, { capture: true });
+
+  function switchChamberIfNeeded(cfg) {
+    if (!demoState.ready || !demoFrame.contentWindow?.game) return;
+    const cw = demoFrame.contentWindow;
+    const cd = demoFrame.contentDocument;
+    const game = cw.game;
+
+    const needsSwitch = game.chambers.index !== cfg.chamberIndex || cfg.resetPose;
+    if (needsSwitch) {
+      demoLoadingCover.classList.add('show');
+      const hudBtns = cd ? cd.querySelectorAll('#hud .hud-buttons button') : [];
+      if (hudBtns && hudBtns[cfg.chamberIndex]) {
+        hudBtns[cfg.chamberIndex].click();
+      } else {
+        const ch = game.chambers.load(cfg.chamberIndex);
+        game.player.setPose(ch.spawn);
+      }
+      if (game.birdsEye && game.birdsEye.enabled) {
+        game.birdsEye.toggle();
+      }
+      setTimeout(() => demoLoadingCover.classList.remove('show'), 180);
+    }
+
+    if (cfg.ensureOblique !== null && game.portalRenderer) {
+      game.portalRenderer.obliqueEnabled = cfg.ensureOblique;
+    }
+  }
+
+  function renderDemoHints(cfg) {
+    demoHints.replaceChildren();
+    cfg.chips.forEach(item => {
+      const chip = document.createElement('div');
+      chip.className = 'hint-chip';
+      const strong = document.createElement('strong');
+      strong.textContent = item.key;
+      chip.appendChild(strong);
+      chip.appendChild(document.createTextNode(item.text));
+      demoHints.appendChild(chip);
+    });
+  }
+
+  async function showDemoFallback(cfg) {
+    demoFallback.replaceChildren();
+    let useVideo = false;
+    if (window.location.protocol !== 'file:') {
+      try {
+        const res = await fetch(cfg.fallbackVideo, { method: 'HEAD' });
+        useVideo = res.ok;
+      } catch (e) {
+        useVideo = false;
+      }
+    }
+
+    if (useVideo) {
+      const video = document.createElement('video');
+      video.src = cfg.fallbackVideo;
+      video.autoplay = true;
+      video.loop = true;
+      video.muted = true;
+      video.playsInline = true;
+      demoFallback.appendChild(video);
+    } else {
+      const img = document.createElement('img');
+      img.src = cfg.fallbackImage;
+      img.alt = cfg.title;
+      demoFallback.appendChild(img);
+    }
+    demoFallback.classList.add('show');
+  }
+
+  function enterDemo(demoId) {
+    const cfg = DEMO_CONFIG[demoId];
+    if (!cfg) return;
+
+    demoState.active = true;
+    demoState.currentId = demoId;
+    if (window.DeckAnims) window.DeckAnims.setPaused(true);
+    renderDemoHints(cfg);
+    demoLayer.classList.add('active');
+    demoLayer.setAttribute('aria-hidden', 'false');
+
+    if (demoState.failed || !demoState.ready) {
+      showDemoFallback(cfg);
+      window.focus();
+    } else {
+      demoFallback.classList.remove('show');
+      resumeDemoLoop();
+      switchChamberIfNeeded(cfg);
+      try {
+        demoFrame.contentWindow.focus();
+      } catch (e) {}
+    }
+    renderStepDots(deckState.currentSlide(), deckState.step);
+  }
+
+  function exitDemo(advanceToNextSlide) {
+    if (!demoState.active) return;
+    demoState.active = false;
+    demoState.currentId = null;
+
+    const vid = demoFallback.querySelector('video');
+    if (vid) vid.pause();
+
+    try {
+      const cd = demoFrame.contentDocument;
+      if (cd && cd.pointerLockElement && cd.exitPointerLock) {
+        cd.exitPointerLock();
+      }
+    } catch (e) {}
+
+    demoLayer.classList.remove('active');
+    demoLayer.setAttribute('aria-hidden', 'true');
+    window.focus();
+
+    // Pause the hidden WebGL loop right after the fade-out completes
+    setTimeout(() => {
+      if (!demoState.active) pauseDemoLoop();
+    }, REDUCED_MOTION ? 0 : 380);
+
+    if (advanceToNextSlide) {
+      deckGo(deckState.index + 1, 0);
+    } else {
+      if (window.DeckAnims) window.DeckAnims.setPaused(false);
+      renderStepDots(deckState.currentSlide(), deckState.step);
+    }
+  }
+
+  // ---- Deck Navigation Controller -----------------------------------------
+  const deckState = {
+    inAppendix: false,
+    index: 0,
+    appendixIndex: 0,
+    step: 0,
+    currentSlide() {
+      return this.inAppendix ? appendixSlides[this.appendixIndex] : mainSlides[this.index];
+    },
+  };
+
+  function deckGo(targetIndex, targetStep = 0) {
+    deckState.inAppendix = false;
+    const clamped = Math.max(0, Math.min(targetIndex, mainSlides.length - 1));
+    allSlides.forEach(s => s.classList.remove('active'));
+    deckState.index = clamped;
+    const slide = mainSlides[clamped];
+    slide.classList.add('active');
+
+    const maxSteps = parseInt(slide.dataset.steps || '0', 10);
+    deckState.step = Math.max(0, Math.min(targetStep, maxSteps));
+    if (window.DeckAnims) window.DeckAnims.setPaused(false);
+    applyStepState(slide, deckState.step, deckState.step, true);
+
+    progressBar.style.width = (((clamped + 1) / mainSlides.length) * 100) + '%';
+    history.replaceState(null, '', '?s=' + (clamped + 1));
+  }
+
+  function appendixGo(targetIndex) {
+    deckState.inAppendix = true;
+    const clamped = Math.max(0, Math.min(targetIndex, appendixSlides.length - 1));
+    allSlides.forEach(s => s.classList.remove('active'));
+    deckState.appendixIndex = clamped;
+    deckState.step = 0;
+    appendixSlides[clamped].classList.add('active');
+    if (window.DeckAnims) window.DeckAnims.setPaused(true);
+    progressBar.style.width = '100%';
+  }
+
+  function nextStep() {
+    if (demoState.active) return;
+    if (deckState.inAppendix) {
+      if (deckState.appendixIndex < appendixSlides.length - 1) {
+        appendixGo(deckState.appendixIndex + 1);
+      }
+      return;
+    }
+
+    const slide = mainSlides[deckState.index];
+    const maxSteps = parseInt(slide.dataset.steps || '0', 10);
+    const demoId = slide.dataset.demo;
+
+    if (deckState.step < maxSteps) {
+      const prev = deckState.step;
+      deckState.step += 1;
+      applyStepState(slide, deckState.step, prev, false);
+      return;
+    }
+
+    if (demoId) {
+      enterDemo(demoId);
+      return;
+    }
+
+    if (deckState.index < mainSlides.length - 1) {
+      deckGo(deckState.index + 1, 0);
+    }
+  }
+
+  function prevStep() {
+    if (demoState.active) return;
+    if (deckState.inAppendix) {
+      if (deckState.appendixIndex > 0) {
+        appendixGo(deckState.appendixIndex - 1);
+      } else {
+        deckGo(mainSlides.length - 1, 0);
+      }
+      return;
+    }
+
+    const slide = mainSlides[deckState.index];
+    if (deckState.step > 0) {
+      const prev = deckState.step;
+      deckState.step -= 1;
+      applyStepState(slide, deckState.step, prev, false);
+      return;
+    }
+
+    if (deckState.index > 0) {
+      const prevSlide = mainSlides[deckState.index - 1];
+      const prevMax = parseInt(prevSlide.dataset.steps || '0', 10);
+      deckGo(deckState.index - 1, prevMax);
+    }
+  }
+
+  // ---- Elapsed Clock (Key T, off by default) ------------------------------
+  let clockVisible = false;
+  let clockStartedAt = null;
+  let clockInterval = null;
+
+  function updateClockDisplay() {
+    if (!clockStartedAt) clockStartedAt = Date.now();
+    const totalSec = Math.floor((Date.now() - clockStartedAt) / 1000);
+    const mm = String(Math.floor(totalSec / 60)).padStart(2, '0');
+    const ss = String(totalSec % 60).padStart(2, '0');
+    elapsedClockEl.textContent = mm + ':' + ss;
+  }
+
+  function toggleClock() {
+    clockVisible = !clockVisible;
+    elapsedClockEl.classList.toggle('show', clockVisible);
+    if (clockVisible) {
+      if (!clockStartedAt) clockStartedAt = Date.now();
+      updateClockDisplay();
+      if (!clockInterval) clockInterval = setInterval(updateClockDisplay, 500);
+    }
+  }
+
+  // ---- Keyboard Controls Outside Demo Mode --------------------------------
+  document.addEventListener('keydown', event => {
+    if (demoState.active) return;
+
+    if (!clockStartedAt && ['PageDown', 'Space', 'ArrowRight'].includes(event.code)) {
+      clockStartedAt = Date.now();
+    }
+
+    if (event.code === 'PageDown' || event.code === 'Space' || event.code === 'ArrowRight') {
+      event.preventDefault();
+      nextStep();
+    } else if (event.code === 'PageUp' || event.code === 'ArrowLeft') {
+      event.preventDefault();
+      prevStep();
+    } else if (event.key === 'f' || event.key === 'F') {
+      event.preventDefault();
+      if (document.fullscreenElement) {
+        document.exitFullscreen();
+      } else {
+        document.documentElement.requestFullscreen();
+      }
+    } else if (event.key === 't' || event.key === 'T') {
+      event.preventDefault();
+      toggleClock();
+    } else if (event.key === 'a' || event.key === 'A') {
+      event.preventDefault();
+      if (deckState.inAppendix) {
+        deckGo(mainSlides.length - 1, 0);
+      } else if (mainSlides[deckState.index].dataset.slideId === 'S6') {
+        appendixGo(0);
+      }
+    } else if (event.code === 'Home') {
+      event.preventDefault();
+      deckGo(0, 0);
+    } else if (event.code === 'End') {
+      event.preventDefault();
+      deckGo(mainSlides.length - 1, 0);
+    }
+  });
+
+  // ---- Startup: deep link ?s=N and persistent iframe initialization -------
+  const startParam = parseInt(URL_PARAMS.get('s'), 10);
+  const initialIndex = Number.isFinite(startParam) ? startParam - 1 : 0;
+  deckGo(initialIndex, 0);
+  initDemoIframe();
+})();
+</script>
+</body>
+</html>
