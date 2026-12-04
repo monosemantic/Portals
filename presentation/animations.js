@@ -886,30 +886,37 @@
   // ==========================================================================
   const S3 = {
     step: 0,
+    decoyAlpha: 0,
     raysAlpha: 0,
     planeAlpha: 0,
     obliqueT: 0,
     wipeAlpha: 0,
-    wipePos: 0,
+    wipePos: 0.86,
 
     setStep(step, instant) {
+      if (step === 4 && this.step < 4 && !instant && !REDUCED_MOTION) {
+        // Start from mostly OFF so wipe visibly slides ON into a 50/50 split
+        this.wipePos = 0.86;
+      }
       this.step = step;
       if (instant || REDUCED_MOTION) {
+        this.decoyAlpha = step >= 1 ? 1 : 0;
         this.raysAlpha = step >= 1 ? 1 : 0;
         this.planeAlpha = step >= 2 ? 1 : 0;
         this.obliqueT = step >= 3 ? 1 : 0;
         this.wipeAlpha = step >= 4 ? 1 : 0;
-        this.wipePos = step >= 4 ? 1 : 0;
+        this.wipePos = step >= 4 ? 0.50 : 0.86;
       }
     },
 
     update(dt) {
       const s = this.step;
+      this.decoyAlpha = damp(this.decoyAlpha, s >= 1 ? 1 : 0, 7.5, dt);
       this.raysAlpha = damp(this.raysAlpha, s >= 1 ? 1 : 0, 7.0, dt);
       this.planeAlpha = damp(this.planeAlpha, s >= 2 ? 1 : 0, 7.0, dt);
-      this.obliqueT = damp(this.obliqueT, s >= 3 ? 1 : 0, 4.5, dt);
+      this.obliqueT = damp(this.obliqueT, s >= 3 ? 1 : 0, 4.2, dt);
       this.wipeAlpha = damp(this.wipeAlpha, s >= 4 ? 1 : 0, 7.0, dt);
-      this.wipePos = damp(this.wipePos, s >= 4 ? 1 : 0, 4.2, dt);
+      this.wipePos = damp(this.wipePos, s >= 4 ? 0.50 : 0.86, 4.2, dt);
     },
 
     draw(ctx) {
@@ -1010,41 +1017,48 @@
         ctx.lineTo(farX, farBotY);
         ctx.stroke();
 
-        // Red decoy rectangle split live against the moving near plane!
-        const decoyPoly = [
-          { x: decoyX0, y: decoyY0 },
-          { x: decoyX1, y: decoyY0 },
-          { x: decoyX1, y: decoyY1 },
-          { x: decoyX0, y: decoyY1 },
-        ];
-        if (this.planeAlpha > 0.05) {
-          const decoyBehind = clipPolyHalfPlane(decoyPoly, planeX, planeY, -normX, -normY);
-          const decoyAhead = clipPolyHalfPlane(decoyPoly, planeX, planeY, normX, normY);
-          if (decoyBehind.length >= 3) {
-            ctx.save();
-            ctx.fillStyle = 'rgba(181, 42, 31, 0.16)';
-            fillPoly(ctx, decoyBehind);
-            ctx.strokeStyle = 'rgba(181, 42, 31, 0.65)';
-            ctx.lineWidth = 2.5;
-            ctx.setLineDash([7, 6]);
-            strokePoly(ctx, decoyBehind);
-            ctx.restore();
-          }
-          if (decoyAhead.length >= 3) {
-            ctx.fillStyle = COL.red;
-            fillPoly(ctx, decoyAhead);
-          }
-        } else {
-          ctx.fillStyle = COL.red;
-          fillPoly(ctx, decoyPoly);
-        }
+        // Step 1+: Red decoy rectangle drops in and splits live against moving near plane
+        if (this.decoyAlpha > 0.02) {
+          const dropY = -(1 - this.decoyAlpha) * 26;
+          const decoyPoly = [
+            { x: decoyX0, y: decoyY0 + dropY },
+            { x: decoyX1, y: decoyY0 + dropY },
+            { x: decoyX1, y: decoyY1 + dropY },
+            { x: decoyX0, y: decoyY1 + dropY },
+          ];
 
-        drawPill(ctx, 'RED DECOY', 456, 158, {
-          bg: '#fff3f2',
-          border: COL.red,
-          fg: COL.red,
-          fontSize: 22,
-        });
+          ctx.save();
+          ctx.globalAlpha *= this.decoyAlpha;
+          if (this.planeAlpha > 0.05) {
+            const decoyBehind = clipPolyHalfPlane(decoyPoly, planeX, planeY, -normX, -normY);
+            const decoyAhead = clipPolyHalfPlane(decoyPoly, planeX, planeY, normX, normY);
+            if (decoyBehind.length >= 3) {
+              ctx.save();
+              ctx.fillStyle = 'rgba(181, 42, 31, 0.16)';
+              fillPoly(ctx, decoyBehind);
+              ctx.strokeStyle = 'rgba(181, 42, 31, 0.65)';
+              ctx.lineWidth = 2.5;
+              ctx.setLineDash([7, 6]);
+              strokePoly(ctx, decoyBehind);
+              ctx.restore();
+            }
+            if (decoyAhead.length >= 3) {
+              ctx.fillStyle = COL.red;
+              fillPoly(ctx, decoyAhead);
+            }
+          } else {
+            ctx.fillStyle = COL.red;
+            fillPoly(ctx, decoyPoly);
+          }
+
+          drawPill(ctx, 'RED DECOY', 456, 158, {
+            bg: '#fff3f2',
+            border: COL.red,
+            fg: COL.red,
+            fontSize: 22,
+          });
+          ctx.restore();
+        }
 
         // Step 1+: Cast 5 sight rays from Camera 2 toward portal; clip live against decoy vs moving plane!
         let raysBlockedCount = 0;
@@ -1131,8 +1145,8 @@
           ctx.setLineDash([]);
           ctx.restore();
 
-          const lblText = this.obliqueT > 0.6 ? 'tilted onto doorway' : 'standard cutoff plane';
-          const lblX = lerp(planeX + 20, wallX + 128, this.obliqueT);
+          const lblText = this.obliqueT > 0.6 ? 'tilted onto doorway' : 'normal near plane';
+          const lblX = lerp(planeX - 4, wallX + 128, this.obliqueT);
           const lblY = lerp(planeY - 165, 128, this.obliqueT);
           drawPill(ctx, lblText, lblX, lblY, {
             bg: '#eef2ff',
@@ -1145,7 +1159,15 @@
         if (this.obliqueT > 0.55) {
           ctx.save();
           ctx.globalAlpha *= (this.obliqueT - 0.55) / 0.45;
-          drawPill(ctx, 'clipped away', 340, 610, {
+          ctx.strokeStyle = COL.red;
+          ctx.lineWidth = 2;
+          ctx.setLineDash([5, 5]);
+          ctx.beginPath();
+          ctx.moveTo(355, 566);
+          ctx.lineTo(395, 486);
+          ctx.stroke();
+          ctx.setLineDash([]);
+          drawPill(ctx, 'clipped away', 355, 586, {
             bg: '#fff3f2',
             border: COL.red,
             fg: COL.red,
@@ -1323,29 +1345,30 @@
         ctx.fillStyle = COL.l3;
         ctx.fillRect(ivx + 178, ivy + 64, 40, 40);
 
-        // Red occlusion curtain synced to how many sight rays are still blocked
+        // Red occlusion curtain synced to decoy reveal and blocked sight rays
         const blockedRatio = this.raysAlpha > 0.02 ? (raysBlockedCount / 5) : 0;
         if (blockedRatio > 0.01) {
+          ctx.save();
+          ctx.globalAlpha *= clamp(this.decoyAlpha, 0, 1);
           ctx.fillStyle = COL.red;
           ctx.fillRect(ivx, ivy, ivw * blockedRatio, ivh);
+          ctx.restore();
         }
 
-        if (this.raysAlpha > 0.25) {
-          const isClean = blockedRatio < 0.25;
-          drawPill(ctx, isClean ? 'CLEAR VIEW' : 'BLOCKED', ivx + ivw * 0.5, ivy + ivh - 24, {
-            bg: isClean ? '#eef9fc' : 'rgba(5, 5, 5, 0.78)',
-            fg: isClean ? COL.accent : '#ffffff',
-            fontSize: 20,
-            height: 30,
-          });
-        }
+        const isClean = blockedRatio < 0.25;
+        drawPill(ctx, isClean ? 'CLEAR VIEW' : 'BLOCKED', ivx + ivw * 0.5, ivy + ivh - 24, {
+          bg: isClean ? '#eef9fc' : 'rgba(5, 5, 5, 0.78)',
+          fg: isClean ? COL.accent : '#ffffff',
+          fontSize: 20,
+          height: 30,
+        });
         ctx.restore();
         ctx.restore();
 
         ctx.restore();
       }
 
-      // Step 4: Full-canvas before/after wipe between c1-oblique-off.jpg and c1-portal.jpg
+      // Step 4: Full-canvas before/after wipe (Left = Clipping OFF, Right = Clipping ON)
       if (this.wipeAlpha > 0.02) {
         const fx = 24, fy = 24, fw = W - 48, fh = H - 88;
         const barX = fx + fw * this.wipePos;
@@ -1353,26 +1376,44 @@
         ctx.save();
         ctx.globalAlpha = this.wipeAlpha;
 
-        // Left / Before: Oblique OFF
+        // Left / Before: Clipping OFF (red slab visible)
         ctx.save();
         roundedRectPath(ctx, fx, fy, fw, fh, 10);
         ctx.clip();
         drawImageCover(ctx, imgObliqueOff, fx, fy, fw, fh);
 
-        // Right / After: Oblique ON clipped dynamically to wipe bar
+        // Right / After: Clipping ON (clean room view) clipped from barX to right edge
         ctx.save();
         ctx.beginPath();
-        ctx.rect(fx, fy, barX - fx, fh);
+        ctx.rect(barX, fy, fx + fw - barX, fh);
         ctx.clip();
         drawImageCover(ctx, imgPortalOn, fx, fy, fw, fh);
         ctx.restore();
 
-        // Wipe divider line
+        // Crisp vertical split divider + handle knob
         ctx.fillStyle = '#ffffff';
         ctx.fillRect(barX - 2.5, fy, 5, fh);
         ctx.strokeStyle = COL.ink;
         ctx.lineWidth = 1.5;
         ctx.strokeRect(barX - 2.5, fy, 5, fh);
+
+        ctx.fillStyle = '#ffffff';
+        ctx.strokeStyle = COL.accent;
+        ctx.lineWidth = 3;
+        ctx.beginPath();
+        ctx.arc(barX, fy + fh * 0.5, 18, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+
+        ctx.fillStyle = COL.accent;
+        ctx.beginPath();
+        ctx.moveTo(barX - 8, fy + fh * 0.5);
+        ctx.lineTo(barX - 3, fy + fh * 0.5 - 5);
+        ctx.lineTo(barX - 3, fy + fh * 0.5 + 5);
+        ctx.moveTo(barX + 8, fy + fh * 0.5);
+        ctx.lineTo(barX + 3, fy + fh * 0.5 - 5);
+        ctx.lineTo(barX + 3, fy + fh * 0.5 + 5);
+        ctx.fill();
         ctx.restore();
 
         roundedRectPath(ctx, fx, fy, fw, fh, 10);
@@ -1380,14 +1421,14 @@
         ctx.lineWidth = 3;
         ctx.stroke();
 
-        if (this.wipePos < 0.85) {
+        if (this.wipePos > 0.22) {
           drawPill(ctx, 'Clipping OFF (O)', fx + 126, fy + 38, {
-            bg: 'rgba(5, 5, 5, 0.85)',
+            bg: 'rgba(181, 42, 31, 0.92)',
             fg: '#ffffff',
             fontSize: 22,
           });
         }
-        if (this.wipePos > 0.2) {
+        if (this.wipePos < 0.78) {
           drawPill(ctx, 'Clipping ON (O)', fx + fw - 120, fy + 38, {
             bg: COL.accent,
             fg: '#ffffff',
@@ -1395,11 +1436,11 @@
           });
         }
 
-        drawPill(ctx, 'With clipping on, anything behind the exit doorway disappears', W * 0.5, fy + fh + 32, {
+        drawPill(ctx, 'Left: wall blocks doorway  |  Right: near plane tilted onto door', W * 0.5, fy + fh + 32, {
           bg: '#ffffff',
           border: COL.rule,
           fg: COL.ink,
-          fontSize: 22,
+          fontSize: 21,
         });
         ctx.restore();
       }
@@ -1407,7 +1448,7 @@
   };
 
   // ==========================================================================
-  // SLIDE S4: PORTALS INSIDE PORTALS (RECURSIVE CORRIDOR + RENDER WAVE)
+  // SLIDE S4: PORTALS INSIDE PORTALS (NESTED HALLWAY + BOTTOM-UP RENDER)
   // ==========================================================================
   const S4 = {
     step: 0,
@@ -1428,7 +1469,8 @@
         this.waveAlpha = step === 2 ? 1 : 0;
         this.previewAlpha = step === 3 ? 1 : 0;
         this.liveDepth = step === 3 ? 3 : step === 0 ? 1 : 5;
-        if (step === 3) this.previewTime = 3.0;
+        if (step === 2) this.waveTime = 3.1;
+        if (step === 3) this.previewTime = 4.2;
       }
     },
 
@@ -1436,24 +1478,24 @@
       const s = this.step;
       const targetNest = s === 0 ? 1 : 5;
       this.nestLvl = damp(this.nestLvl, targetNest, 5.2, dt);
-      this.waveAlpha = damp(this.waveAlpha, s === 2 ? 1 : 0, 6.0, dt);
+      this.waveAlpha = damp(this.waveAlpha, s === 2 ? 1 : 0, 6.5, dt);
       this.previewAlpha = damp(this.previewAlpha, s === 3 ? 1 : 0, 6.5, dt);
 
-      if (s === 2) {
-        this.waveTime = (this.waveTime + dt) % 2.8;
+      if (s === 2 && !REDUCED_MOTION) {
+        this.waveTime = (this.waveTime + dt) % 4.0;
       }
 
       if (s === 3) {
-        this.previewTime += dt;
-        // Cycle 1 -> 3 -> 5 -> 3 then hold cleanly on 3 (default)
+        this.previewTime = (this.previewTime + dt) % 5.8;
+        // Cycle cleanly 1 -> 3 -> 5 -> hold on 3 (default)
         let targetDepth = 3;
         if (!REDUCED_MOTION) {
-          if (this.previewTime < 0.8) targetDepth = 1;
-          else if (this.previewTime < 1.65) targetDepth = 3;
-          else if (this.previewTime < 2.65) targetDepth = 5;
+          if (this.previewTime < 1.1) targetDepth = 1;
+          else if (this.previewTime < 2.3) targetDepth = 3;
+          else if (this.previewTime < 3.6) targetDepth = 5;
           else targetDepth = 3;
         }
-        this.liveDepth = damp(this.liveDepth, targetDepth, 8.5, dt);
+        this.liveDepth = damp(this.liveDepth, targetDepth, 8.0, dt);
       } else {
         this.liveDepth = damp(this.liveDepth, targetNest, 7.0, dt);
       }
@@ -1462,16 +1504,16 @@
     draw(ctx) {
       drawGrid(ctx);
 
-      // Perspective corridor frame rects converging toward vanishing point (660, 290)
+      // Perspective corridor frame rects converging toward (635, 278)
       const frames = [];
-      const vpX = 660;
-      const vpY = 290;
-      const baseX = 270;
-      const baseY = 66;
-      const baseW = 540;
-      const baseH = 505;
+      const vpX = 635;
+      const vpY = 278;
+      const baseX = 260;
+      const baseY = 72;
+      const baseW = 560;
+      const baseH = 490;
       for (let i = 0; i < 5; i++) {
-        const sc = Math.pow(0.69, i);
+        const sc = Math.pow(0.68, i);
         const w = baseW * sc;
         const h = baseH * sc;
         const cx = lerp(vpX - w * 0.5, baseX, sc);
@@ -1479,15 +1521,18 @@
         frames.push({ x: cx, y: cy, w: w, h: h, col: LEVEL_COLS[i], lvl: i + 1 });
       }
 
-      // Compute continuous wave phase (0..6: L5->L4->L3->L2->L1->Screen)
-      const wavePhase = this.waveAlpha > 0.05 ? (this.waveTime / 2.8) * 6.0 : -1;
+      // Left column header + depth keys 1..5
+      ctx.fillStyle = this.step === 3 ? COL.accent : COL.dim;
+      ctx.font = '700 18px ' + FONT_SANS;
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText('Keys 1-5', 78, 56);
 
-      // Left column: depth keys 1..5
       const activeKey = Math.round(clamp(this.liveDepth, 1, 5));
       for (let i = 0; i < 5; i++) {
-        const kx = 46;
-        const ky = 105 + i * 96;
-        const ks = 72;
+        const kx = 44;
+        const ky = 92 + i * 94;
+        const ks = 68;
         const lvl = i + 1;
         const isLit = this.step === 3 && activeKey === lvl;
         const scale = isLit ? 1.1 : 1.0;
@@ -1503,45 +1548,69 @@
         ctx.stroke();
 
         ctx.fillStyle = isLit ? (lvl === 1 ? '#ffffff' : COL.ink) : COL.ink;
-        ctx.font = '700 32px ' + FONT_MONO;
+        ctx.font = '700 30px ' + FONT_MONO;
         ctx.textAlign = 'center';
         ctx.textBaseline = 'middle';
         ctx.fillText(String(lvl), 0, 2);
         ctx.restore();
 
-        if (this.step === 3 && lvl === 3 && (REDUCED_MOTION || this.previewTime > 2.6 || this.liveDepth < 3.15 && this.previewTime > 2.2)) {
-          drawPill(ctx, 'default', kx + ks + 62, ky + ks * 0.5, {
+        if (this.step === 3 && lvl === 3 && (REDUCED_MOTION || (this.previewTime > 3.7 && activeKey === 3))) {
+          drawPill(ctx, 'default', kx + ks + 54, ky + ks * 0.5, {
             bg: '#fff9e6',
             border: COL.l3,
             fg: '#805b00',
-            fontSize: 22,
+            fontSize: 20,
           });
         }
       }
 
+      // Compute continuous bottom-up stage (0..6.4 over 4.0s loop) in Step 2
+      const isWave = this.waveAlpha > 0.15;
+      const waveStage = isWave ? (this.waveTime / 4.0) * 6.4 : -1;
+
       // Draw outer -> inner corridor frames
       for (let i = 0; i < 5; i++) {
+        const lvl = i + 1;
         const f = frames[i];
         const openAlpha = clamp(this.nestLvl - i, 0, 1);
         if (openAlpha <= 0.02) continue;
 
-        // Dim levels deeper than liveDepth in Step 3
-        const depthMaskAlpha = this.step === 3
-          ? (i + 1 <= Math.round(this.liveDepth) ? 1 : 0.16)
-          : 1;
+        // In Step 3, levels past activeKey are cut off cleanly (tiny ghost outline on immediate next)
+        if (this.step === 3 && lvl > activeKey) {
+          if (lvl === activeKey + 1) {
+            ctx.save();
+            ctx.globalAlpha = 0.18;
+            roundedRectPath(ctx, f.x, f.y, f.w, f.h, 8);
+            ctx.strokeStyle = COL.dim;
+            ctx.lineWidth = 3;
+            ctx.setLineDash([8, 6]);
+            ctx.stroke();
+            ctx.setLineDash([]);
+            ctx.restore();
+          }
+          continue;
+        }
 
-        const frameAlpha = openAlpha * depthMaskAlpha;
+        const isCap = (this.step === 3 && lvl === activeKey) || (this.step !== 0 && this.step !== 3 && lvl === 5);
         const sc = 0.88 + 0.12 * openAlpha;
 
+        // In Step 2: turn 0 = L5 (lvl 5), ..., turn 4 = L1 (lvl 1)
+        const renderTurn = 5 - lvl;
+        const isWaiting = isWave && waveStage < renderTurn;
+        const turnFlash = isWave ? clamp(1 - Math.abs(waveStage - renderTurn) / 0.75, 0, 1) : 0;
+
         ctx.save();
-        ctx.globalAlpha = frameAlpha;
+        ctx.globalAlpha = openAlpha;
         ctx.translate(f.x + f.w * 0.5, f.y + f.h * 0.5);
         ctx.scale(sc, sc);
         ctx.translate(-(f.x + f.w * 0.5), -(f.y + f.h * 0.5));
 
-        // Interior chamber floor/walls + silhouette pillar so corridor has depth
         roundedRectPath(ctx, f.x, f.y, f.w, f.h, 8);
-        if (i === 4) {
+        if (isWaiting) {
+          // Waiting on deeper texture: pale wireframe interior
+          ctx.fillStyle = '#f2f4f8';
+          ctx.fill();
+        } else if (isCap) {
           ctx.fillStyle = '#1b1d26';
           ctx.fill();
         } else {
@@ -1549,8 +1618,8 @@
           ctx.fill();
           ctx.save();
           ctx.clip();
-          // Floor trapezoid + side pillar silhouettes
-          ctx.fillStyle = '#e8ecf4';
+          // Perspective floor & side pillar silhouettes
+          ctx.fillStyle = '#e5e9f4';
           ctx.beginPath();
           ctx.moveTo(f.x, f.y + f.h);
           ctx.lineTo(f.x + f.w * 0.18, f.y + f.h * 0.72);
@@ -1559,61 +1628,126 @@
           ctx.closePath();
           ctx.fill();
 
-          ctx.fillStyle = 'rgba(5, 5, 5, 0.08)';
+          ctx.fillStyle = 'rgba(5, 5, 5, 0.09)';
           ctx.fillRect(f.x + f.w * 0.06, f.y + f.h * 0.22, f.w * 0.06, f.h * 0.65);
           ctx.fillRect(f.x + f.w * 0.88, f.y + f.h * 0.22, f.w * 0.06, f.h * 0.65);
           ctx.restore();
         }
 
-        // Glow intensity when bottom-up render wave hits this level (idx 4=L5 .. 0=L1)
-        let waveGlow = 0;
-        if (wavePhase >= 0) {
-          const hitStage = 4 - i; // L5 is stage 0, L1 is stage 4
-          const dist = Math.abs(wavePhase - hitStage);
-          waveGlow = clamp(1 - dist / 0.85, 0, 1);
-        }
-
-        if (waveGlow > 0.02) {
+        // Glow aura right when this level finishes rendering
+        if (turnFlash > 0.02) {
           roundedRectPath(ctx, f.x - 4, f.y - 4, f.w + 8, f.h + 8, 10);
           ctx.strokeStyle = f.col;
-          ctx.lineWidth = 14 + waveGlow * 8;
-          ctx.globalAlpha = frameAlpha * waveGlow * 0.35;
+          ctx.lineWidth = 14 + turnFlash * 8;
+          ctx.globalAlpha = openAlpha * turnFlash * 0.38;
           ctx.stroke();
-          ctx.globalAlpha = frameAlpha;
+          ctx.globalAlpha = openAlpha;
         }
 
-        // Crisp colored doorway border
+        // Crisp colored doorway border (dashed while waiting in Step 2)
         roundedRectPath(ctx, f.x, f.y, f.w, f.h, 8);
-        ctx.strokeStyle = f.col;
-        ctx.lineWidth = Math.max(4, 14 - i * 2.2);
+        ctx.strokeStyle = isWaiting ? COL.rule : f.col;
+        ctx.lineWidth = Math.max(4, 13 - i * 2.0);
+        if (isWaiting) ctx.setLineDash([10, 8]);
         ctx.stroke();
+        ctx.setLineDash([]);
 
-        // Level badge L1..L5
-        if (i < 4) {
+        // Level badge L1..L5 or dark cap label
+        if (isCap) {
+          const capX = f.x + f.w * 0.5;
+          const capY = f.y + f.h * 0.5;
           ctx.fillStyle = f.col;
-          ctx.font = '700 ' + Math.max(18, 26 - i * 2) + 'px ' + FONT_MONO;
-          ctx.textAlign = 'left';
-          ctx.textBaseline = 'top';
-          ctx.fillText('L' + (i + 1), f.x + 14, f.y + 12);
-        } else {
-          ctx.fillStyle = COL.l5;
-          ctx.font = '700 22px ' + FONT_MONO;
+          ctx.font = '700 ' + (lvl <= 2 ? 32 : 22) + 'px ' + FONT_MONO;
           ctx.textAlign = 'center';
           ctx.textBaseline = 'middle';
-          ctx.fillText('L5', f.x + f.w * 0.5, f.y + f.h * 0.38);
+          ctx.fillText('L' + lvl, capX, capY - 14);
           ctx.fillStyle = '#ffffff';
-          ctx.font = '600 16px ' + FONT_SANS;
-          ctx.fillText('stops here', f.x + f.w * 0.5, f.y + f.h * 0.62);
+          ctx.font = '600 ' + (lvl <= 2 ? 20 : 15) + 'px ' + FONT_SANS;
+          ctx.fillText('stops here', capX, capY + 14);
+        } else {
+          ctx.fillStyle = isWaiting ? COL.dim : f.col;
+          ctx.font = '700 ' + Math.max(18, 25 - i * 2) + 'px ' + FONT_MONO;
+          ctx.textAlign = 'left';
+          ctx.textBaseline = 'top';
+          ctx.fillText('L' + lvl, f.x + 14, f.y + 12);
+
+          if (this.step === 0 && lvl === 1) {
+            // Hint of next doorway inside L1 on Step 0
+            ctx.strokeStyle = COL.l2;
+            ctx.lineWidth = 3;
+            ctx.setLineDash([6, 6]);
+            ctx.strokeRect(frames[1].x, frames[1].y, frames[1].w, frames[1].h);
+            ctx.setLineDash([]);
+            drawPill(ctx, 'next portal inside', frames[1].x + frames[1].w * 0.5, frames[1].y + frames[1].h * 0.5, {
+              bg: '#ffffff',
+              border: COL.l2,
+              fg: COL.ink,
+              fontSize: 19,
+            });
+          }
         }
 
         ctx.restore();
       }
 
-      // YOUR SCREEN output bar at bottom
-      const monX = 420, monY = 626, monW = 240, monH = 74;
-      const monGlow = wavePhase >= 4.2 ? clamp(1 - Math.abs(wavePhase - 5) / 0.9, 0, 1) : 0;
+      // Step 1 caption above hallway
+      if (this.step === 1) {
+        drawPill(ctx, 'Stops at 5 bounces (cannot loop forever)', baseX + baseW * 0.5, 34, {
+          bg: '#ffffff',
+          border: COL.rule,
+          fg: COL.ink,
+          fontSize: 20,
+        });
+      }
+
+      // Step 3: Compact live GPU cost card on clean right margin (x = 844..1052)
+      if (this.previewAlpha > 0.05) {
+        const cx = 844, cy = 198, cw = 210, ch = 228;
+        ctx.save();
+        ctx.globalAlpha = this.previewAlpha;
+        ctx.shadowColor = 'rgba(5, 5, 5, 0.1)';
+        ctx.shadowBlur = 12;
+        roundedRectPath(ctx, cx, cy, cw, ch, 10);
+        ctx.fillStyle = '#ffffff';
+        ctx.fill();
+        ctx.shadowColor = 'transparent';
+        ctx.strokeStyle = LEVEL_COLS[activeKey - 1];
+        ctx.lineWidth = 3;
+        ctx.stroke();
+
+        ctx.fillStyle = COL.dim;
+        ctx.font = '700 16px ' + FONT_SANS;
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText('ACTIVE DEPTH', cx + cw * 0.5, cy + 28);
+
+        ctx.fillStyle = activeKey === 3 ? '#b38300' : LEVEL_COLS[activeKey - 1];
+        ctx.font = '800 58px ' + FONT_MONO;
+        ctx.fillText(String(activeKey), cx + cw * 0.5, cy + 82);
+
+        ctx.fillStyle = COL.ink;
+        ctx.font = '700 18px ' + FONT_SANS;
+        ctx.fillText(activeKey === 1 ? '1 extra pass' : activeKey + ' extra passes', cx + cw * 0.5, cy + 132);
+
+        const desc = activeKey === 1 ? 'fastest' : activeKey === 3 ? 'default balance' : 'full mirror hall';
+        drawPill(ctx, desc, cx + cw * 0.5, cy + 178, {
+          bg: activeKey === 3 ? '#fff9e6' : '#f4f6fb',
+          border: activeKey === 3 ? COL.l3 : COL.rule,
+          fg: activeKey === 3 ? '#805b00' : COL.dim,
+          fontSize: 17,
+        });
+        ctx.restore();
+      }
+
+      // YOUR SCREEN output bar centered cleanly beneath L1
+      const monW = 240, monH = 74;
+      const monX = baseX + baseW * 0.5 - monW * 0.5;
+      const monY = 628;
+      const monReady = isWave && waveStage >= 5.0;
+      const monGlow = monReady ? clamp(1 - (waveStage - 5.0) / 1.4, 0, 1) : 0;
+
       roundedRectPath(ctx, monX, monY, monW, monH, 10);
-      ctx.fillStyle = monGlow > 0.05 ? 'rgba(0, 24, 107, ' + (0.15 + monGlow * 0.25) + ')' : '#ffffff';
+      ctx.fillStyle = monGlow > 0.05 ? 'rgba(0, 24, 107, ' + (0.14 + monGlow * 0.24) + ')' : '#ffffff';
       ctx.fill();
       ctx.strokeStyle = monGlow > 0.05 ? COL.accent : COL.ink;
       ctx.lineWidth = 4;
@@ -1625,119 +1759,161 @@
       ctx.textBaseline = 'middle';
       ctx.fillText('YOUR SCREEN', monX + monW * 0.5, monY + monH * 0.5);
 
-      // Step 2: Texture-arrow packet flowing outward along L5 -> L4 -> L3 -> L2 -> L1 -> Screen
-      if (this.waveAlpha > 0.05 && wavePhase >= 0) {
-        ctx.save();
-        ctx.globalAlpha = this.waveAlpha;
+      // Step 2: Bottom-up chain packet flowing L5 -> L4 -> L3 -> L2 -> L1 -> YOUR SCREEN
+      if (isWave) {
+        const chainFade = waveStage <= 5.2 ? 1 : clamp(1 - (waveStage - 5.2) / 0.85, 0, 1);
+        if (chainFade > 0.02) {
+          ctx.save();
+          ctx.globalAlpha = this.waveAlpha * chainFade;
 
-        const stageIdx = Math.min(4, Math.floor(wavePhase));
-        const localT = clamp(wavePhase - stageIdx, 0, 1);
-        const pts = [
-          { x: frames[4].x + frames[4].w * 0.5, y: frames[4].y + frames[4].h * 0.5, col: COL.l5 },
-          { x: frames[3].x + 30, y: frames[3].y + frames[3].h * 0.5, col: COL.l4 },
-          { x: frames[2].x + 32, y: frames[2].y + frames[2].h * 0.5, col: COL.l3 },
-          { x: frames[1].x + 36, y: frames[1].y + frames[1].h * 0.5, col: COL.l2 },
-          { x: frames[0].x + 42, y: frames[0].y + frames[0].h * 0.5, col: COL.l1 },
-          { x: monX + monW * 0.5, y: monY, col: COL.accent },
-        ];
-        const fromPt = pts[stageIdx];
-        const toPt = pts[stageIdx + 1];
-        const px = lerp(fromPt.x, toPt.x, localT);
-        const py = lerp(fromPt.y, toPt.y, localT);
-        const ang = Math.atan2(toPt.y - fromPt.y, toPt.x - fromPt.x);
+          const activeHop = Math.min(4, Math.floor(waveStage));
+          const localT = waveStage >= 5.0 ? 1 : clamp(waveStage - activeHop, 0, 1);
+          const pts = [
+            { x: frames[4].x + frames[4].w * 0.5, y: frames[4].y + frames[4].h * 0.5, col: COL.l5 },
+            { x: frames[3].x + 28, y: frames[3].y + frames[3].h * 0.5, col: COL.l4 },
+            { x: frames[2].x + 30, y: frames[2].y + frames[2].h * 0.5, col: COL.l3 },
+            { x: frames[1].x + 34, y: frames[1].y + frames[1].h * 0.5, col: COL.l2 },
+            { x: baseX + baseW * 0.5, y: baseY + baseH, col: COL.l1 },
+            { x: monX + monW * 0.5, y: monY, col: COL.accent },
+          ];
 
-        // Glowing packet & crisp directional arrow
-        ctx.strokeStyle = fromPt.col;
-        ctx.lineWidth = 4;
-        ctx.beginPath();
-        ctx.moveTo(fromPt.x, fromPt.y);
-        ctx.lineTo(px, py);
-        ctx.stroke();
+          for (let h = 0; h <= activeHop; h++) {
+            const pA = pts[h];
+            const pB = pts[h + 1];
+            const tSeg = h < activeHop ? 1 : localT;
+            const ex = lerp(pA.x, pB.x, tSeg);
+            const ey = lerp(pA.y, pB.y, tSeg);
+            ctx.strokeStyle = pA.col;
+            ctx.globalAlpha = this.waveAlpha * chainFade * (h < activeHop ? 0.5 : 1);
+            ctx.lineWidth = h < activeHop ? 3 : 4.5;
+            ctx.beginPath();
+            ctx.moveTo(pA.x, pA.y);
+            ctx.lineTo(ex, ey);
+            ctx.stroke();
+          }
 
-        roundedRectPath(ctx, px - 14, py - 14, 28, 28, 6);
-        ctx.fillStyle = fromPt.col;
-        ctx.fill();
-        ctx.strokeStyle = '#ffffff';
-        ctx.lineWidth = 3;
-        ctx.stroke();
-        drawArrowhead(ctx, toPt.x, toPt.y, ang, 12, fromPt.col);
+          if (waveStage < 5.0) {
+            const fromPt = pts[activeHop];
+            const toPt = pts[activeHop + 1];
+            const px = lerp(fromPt.x, toPt.x, localT);
+            const py = lerp(fromPt.y, toPt.y, localT);
+            const ang = Math.atan2(toPt.y - fromPt.y, toPt.x - fromPt.x);
 
-        // Live status pill at top-right cleanly above L1 frame (y = 66)
-        const stageNames = ['L5', 'L4', 'L3', 'L2', 'L1', 'Screen'];
-        const label = 'Order: ' + stageNames.join(' -> ') + '  [' + stageNames[Math.min(5, Math.round(wavePhase))] + ']';
-        drawPill(ctx, label, W - 26, 28, {
-          align: 'right',
-          bg: '#eef2ff',
-          border: COL.accent,
-          fg: COL.accent,
-          mono: true,
-          fontSize: 20,
-        });
-        ctx.restore();
+            ctx.globalAlpha = this.waveAlpha;
+            roundedRectPath(ctx, px - 13, py - 13, 26, 26, 6);
+            ctx.fillStyle = fromPt.col;
+            ctx.fill();
+            ctx.strokeStyle = '#ffffff';
+            ctx.lineWidth = 3;
+            ctx.stroke();
+            drawArrowhead(ctx, toPt.x, toPt.y, ang, 12, fromPt.col);
+          }
+
+          // Top status pill synced to deepest-first render order
+          const stageNames = ['L5', 'L4', 'L3', 'L2', 'L1', 'Screen'];
+          const curIdx = Math.min(5, Math.floor(waveStage));
+          const label = 'Draw order: ' + stageNames.join(' -> ') + '  [' + stageNames[curIdx] + ']';
+          drawPill(ctx, label, baseX + baseW * 0.5, 34, {
+            bg: '#eef2ff',
+            border: COL.accent,
+            fg: COL.accent,
+            mono: true,
+            fontSize: 19,
+          });
+          ctx.restore();
+        }
       }
     },
   };
 
   // ==========================================================================
-  // SLIDE S5: TEST THE WHOLE PATH (SWEPT SEGMENT + 15 CM PORTAL BOX)
+  // SLIDE S5: TEST THE WHOLE PATH (STEP CROSSING + FLAT vs 15 CM BOX)
   // ==========================================================================
   const S5 = {
     step: 0,
-    sweepT: 0,
+    sweepClock: 0,
+    sweepRaw: 0,
     boxT: 0,
     boxOsc: 0,
 
     setStep(step, instant) {
+      if (step === 2 && this.step < 2 && !instant) {
+        this.boxOsc = 0;
+      }
       this.step = step;
       if (instant || REDUCED_MOTION) {
-        this.sweepT = step >= 1 ? 1 : 0;
+        this.sweepClock = step >= 1 ? 1.5 : 0;
+        this.sweepRaw = step >= 1 ? 1 : 0;
         this.boxT = step >= 2 ? 1 : 0;
-        this.boxOsc = 0;
+        this.boxOsc = step >= 2 ? 1.57 : 0; // Clearly inside front-clipped zone if static
       } else if (step === 1) {
-        this.sweepT = 0; // Start fresh dot travel when stepping into Step 1
+        this.sweepClock = 0;
+        this.sweepRaw = 0;
       }
     },
 
     update(dt) {
       const s = this.step;
-      if (s >= 1) {
-        this.sweepT = clamp(this.sweepT + dt * 0.95, 0, 1);
+      if (s === 1 && !REDUCED_MOTION) {
+        // 3.6s loop: 1.15s glide p0 -> p1, hold 2.45s so crossing & math stay readable
+        this.sweepClock = (this.sweepClock + dt) % 3.6;
+        this.sweepRaw = clamp(this.sweepClock / 1.15, 0, 1);
+      } else if (s >= 2) {
+        this.sweepRaw = stepTowards(this.sweepRaw, 1, 2.5, dt);
       } else {
-        this.sweepT = damp(this.sweepT, 0, 8.0, dt);
+        this.sweepRaw = stepTowards(this.sweepRaw, 0, 2.5, dt);
       }
 
       this.boxT = damp(this.boxT, s >= 2 ? 1 : 0, 4.5, dt);
       if (s >= 2 && this.boxT > 0.85 && !REDUCED_MOTION) {
-        this.boxOsc += dt * 2.2;
-      } else {
+        this.boxOsc += dt * 2.1;
+      } else if (s < 2) {
         this.boxOsc = damp(this.boxOsc, 0, 6.0, dt);
       }
     },
 
     draw(ctx) {
       drawGrid(ctx);
+      const sweepT = easeInOutCubic(this.sweepRaw);
 
-      // ----- PANEL A: SWEPT SEGMENT TEST (y = 20..360) -----
-      const alphaA = this.step === 2 ? 0.62 : 1.0;
+      // ----- PANEL A: STEP CROSSING CHECK (y = 20..356) -----
+      const alphaA = this.step === 2 ? 0.56 : 1.0;
       ctx.save();
       ctx.globalAlpha = alphaA;
 
       roundedRectPath(ctx, 24, 20, W - 48, 336, 12);
-      ctx.fillStyle = 'rgba(255, 255, 255, 0.92)';
+      ctx.fillStyle = 'rgba(255, 255, 255, 0.94)';
       ctx.fill();
-      ctx.strokeStyle = COL.rule;
-      ctx.lineWidth = 2;
+      ctx.strokeStyle = this.step === 1 ? COL.accent : COL.rule;
+      ctx.lineWidth = this.step === 1 ? 2.5 : 2;
       ctx.stroke();
 
       ctx.fillStyle = COL.accent;
       ctx.font = '700 22px ' + FONT_SANS;
       ctx.textAlign = 'left';
       ctx.textBaseline = 'middle';
-      ctx.fillText('A. STEP CROSSING CHECK', 48, 52);
+      ctx.fillText('A. STEP CROSSING CHECK', 48, 50);
 
-      // Wall & cyan doorway along z = 0 (y = 195)
-      const zY = 195;
-      const doorX0 = 400, doorX1 = 700;
+      if (this.step >= 1) {
+        drawPill(ctx, 'Runs BEFORE rendering every frame', 1032, 50, {
+          align: 'right',
+          bg: '#eef2ff',
+          border: COL.rule,
+          fg: COL.accent,
+          fontSize: 17,
+          height: 28,
+          padX: 12,
+        });
+      }
+
+      // Wall & cyan doorway along z = 0 (y = 198)
+      const zY = 198;
+      const doorX0 = 400, doorX1 = 710;
+
+      // Subtle thin single-point trigger zone showing why fast jumps skip it
+      ctx.fillStyle = 'rgba(7, 128, 163, 0.08)';
+      ctx.fillRect(doorX0, zY - 13, doorX1 - doorX0, 26);
+
       ctx.fillStyle = COL.ink;
       ctx.fillRect(54, zY - 6, doorX0 - 54, 12);
       ctx.fillRect(doorX1, zY - 6, 1026 - doorX1, 12);
@@ -1745,46 +1921,62 @@
       ctx.fillRect(doorX0, zY - 6, doorX1 - doorX0, 12);
 
       ctx.fillStyle = COL.dim;
-      ctx.font = '600 22px ' + FONT_MONO;
+      ctx.font = '600 21px ' + FONT_MONO;
       ctx.fillText('z = 0', 54, zY - 26);
-      ctx.fillText('front (z > 0)', 720, zY - 26);
-      ctx.fillText('behind (z < 0)', 720, zY + 32);
+      ctx.fillText('front (z > 0)', 740, zY - 26);
+      ctx.fillText('behind (z < 0)', 740, zY + 32);
 
-      // Hit path p0 -> p1
-      const p0x = 480, p0y = 84;
-      const p1x = 650, p1y = 304;
-      const tHit = (zY - p0y) / (p1y - p0y); // 0.5045
+      // Hit path p0 -> p1 (neither point lands in the thin doorway zone!)
+      const p0x = 470, p0y = 90;
+      const p1x = 640, p1y = 308;
+      const tHit = (zY - p0y) / (p1y - p0y); // 0.495
       const hitX = lerp(p0x, p1x, tHit);
 
-      // Dotted perpendicular offsets z0 & z1
+      // Dotted perpendicular offset z0 (always anchored to p0); z1 appears only once dot nears p1
       ctx.strokeStyle = COL.rule;
       ctx.lineWidth = 2;
       ctx.setLineDash([5, 5]);
       ctx.beginPath();
       ctx.moveTo(p0x, p0y);
       ctx.lineTo(p0x, zY);
-      ctx.moveTo(p1x, p1y);
-      ctx.lineTo(p1x, zY);
       ctx.stroke();
       ctx.setLineDash([]);
 
       ctx.fillStyle = COL.dim;
       ctx.textAlign = 'right';
       ctx.fillText('z0', p0x - 10, (p0y + zY) * 0.5);
-      ctx.textAlign = 'left';
-      ctx.fillText('z1', p1x + 10, (p1y + zY) * 0.5);
+
+      if (sweepT > 0.72) {
+        const z1Fade = clamp((sweepT - 0.72) / 0.24, 0, 1);
+        ctx.save();
+        ctx.globalAlpha *= z1Fade;
+        ctx.strokeStyle = COL.rule;
+        ctx.lineWidth = 2;
+        ctx.setLineDash([5, 5]);
+        ctx.beginPath();
+        ctx.moveTo(p1x, p1y);
+        ctx.lineTo(p1x, zY);
+        ctx.stroke();
+        ctx.setLineDash([]);
+
+        ctx.fillStyle = COL.dim;
+        ctx.textAlign = 'left';
+        ctx.fillText('z1', p1x + 10, (p1y + zY) * 0.5);
+        ctx.restore();
+      }
 
       // p0 dot
       ctx.fillStyle = COL.accent;
       ctx.beginPath();
       ctx.arc(p0x, p0y, 9, 0, Math.PI * 2);
       ctx.fill();
-      ctx.font = '700 22px ' + FONT_MONO;
-      ctx.fillText('p0', p0x + 16, p0y);
+      ctx.font = '700 21px ' + FONT_MONO;
+      ctx.textAlign = 'left';
+      ctx.fillText('p0 last frame', p0x + 16, p0y);
 
-      if (this.sweepT > 0.01) {
-        const curX = lerp(p0x, p1x, this.sweepT);
-        const curY = lerp(p0y, p1y, this.sweepT);
+      if (sweepT > 0.01) {
+        const curX = lerp(p0x, p1x, sweepT);
+        const curY = lerp(p0y, p1y, sweepT);
 
         // Drawn segment p0 -> current dot
         ctx.strokeStyle = COL.accent;
@@ -1802,8 +1994,8 @@
         ctx.fill();
 
         // Golden intersection ring pops at exact frame dot crosses z = 0
-        if (this.sweepT >= tHit) {
-          const pop = clamp((this.sweepT - tHit) / 0.14, 0, 1);
+        if (sweepT >= tHit) {
+          const pop = clamp((sweepT - tHit) / 0.14, 0, 1);
           ctx.save();
           ctx.translate(hitX, zY);
           ctx.scale(pop, pop);
@@ -1816,28 +2008,46 @@
           ctx.stroke();
           ctx.restore();
 
-          drawPill(ctx, 't = z0 / (z0 - z1)  ->  TELEPORT', 1036, 108, {
-            align: 'right',
-            bg: '#eef2ff',
-            border: COL.accent,
-            fg: COL.accent,
-            mono: true,
-            fontSize: 20,
-          });
+          // Connect golden dot up-right to crisp 2-line Teleport card
+          const cx = 716, cy = 82, cw = 316, ch = 64;
+          ctx.strokeStyle = COL.accent;
+          ctx.lineWidth = 2;
+          ctx.setLineDash([4, 4]);
+          ctx.beginPath();
+          ctx.moveTo(hitX + 12, zY - 8);
+          ctx.lineTo(cx, cy + ch * 0.55);
+          ctx.stroke();
+          ctx.setLineDash([]);
+
+          roundedRectPath(ctx, cx, cy, cw, ch, 8);
+          ctx.fillStyle = '#eef2ff';
+          ctx.fill();
+          ctx.strokeStyle = COL.accent;
+          ctx.lineWidth = 2.5;
+          ctx.stroke();
+
+          ctx.fillStyle = COL.accent;
+          ctx.font = '700 19px ' + FONT_SANS;
+          ctx.textAlign = 'center';
+          ctx.textBaseline = 'middle';
+          ctx.fillText('Crosses door -> TELEPORT', cx + cw * 0.5, cy + 20);
+          ctx.fillStyle = COL.dim;
+          ctx.font = '600 17px ' + FONT_MONO;
+          ctx.fillText('t = z0 / (z0 - z1) = 0.50', cx + cw * 0.5, cy + 46);
         }
 
-        if (this.sweepT >= 0.96) {
+        if (sweepT >= 0.94) {
           ctx.fillStyle = COL.accent;
-          ctx.font = '700 22px ' + FONT_MONO;
+          ctx.font = '700 21px ' + FONT_MONO;
           ctx.textAlign = 'left';
-          ctx.fillText('p1', p1x + 16, p1y + 4);
+          ctx.fillText('p1 this frame', p1x + 16, p1y + 2);
         }
 
         // Parallel Miss path on left hitting the solid wall
-        const m0x = 140, m0y = 82;
-        const m1x = 240, m1y = 300;
+        const m0x = 135, m0y = 92;
+        const m1x = 245, m1y = 304;
         const tWall = (zY - m0y) / (m1y - m0y);
-        const missCurT = Math.min(this.sweepT, tWall);
+        const missCurT = Math.min(sweepT, tWall);
         const mx = lerp(m0x, m1x, missCurT);
         const my = lerp(m0y, m1y, missCurT);
 
@@ -1855,7 +2065,7 @@
         ctx.stroke();
         ctx.setLineDash([]);
 
-        if (this.sweepT >= tWall) {
+        if (sweepT >= tWall) {
           const wallXHit = lerp(m0x, m1x, tWall);
           ctx.strokeStyle = COL.red;
           ctx.lineWidth = 5;
@@ -1866,23 +2076,23 @@
           ctx.lineTo(wallXHit - 11, zY + 11);
           ctx.stroke();
 
-          drawPill(ctx, 'hit wall instead', 200, 290, {
+          drawPill(ctx, 'outside door -> wall', wallXHit, 248, {
             bg: '#fff3f2',
             border: COL.red,
             fg: COL.red,
-            fontSize: 20,
+            fontSize: 19,
           });
         }
       }
       ctx.restore();
 
-      // ----- PANEL B: 15 CM PORTAL BOX (y = 382..730) -----
-      const alphaB = this.step === 2 ? 1.0 : 0.62;
+      // ----- PANEL B: SIDE-BY-SIDE FLAT PANEL BUG vs 15 CM BOX FIX (y = 378..732) -----
+      const alphaB = this.step === 2 ? 1.0 : 0.58;
       ctx.save();
       ctx.globalAlpha = alphaB;
 
-      roundedRectPath(ctx, 24, 382, W - 48, 348, 12);
-      ctx.fillStyle = 'rgba(255, 255, 255, 0.94)';
+      roundedRectPath(ctx, 24, 378, W - 48, 354, 12);
+      ctx.fillStyle = 'rgba(255, 255, 255, 0.95)';
       ctx.fill();
       ctx.strokeStyle = this.step === 2 ? COL.accent : COL.rule;
       ctx.lineWidth = this.step === 2 ? 2.5 : 2;
@@ -1892,120 +2102,203 @@
       ctx.font = '700 22px ' + FONT_SANS;
       ctx.textAlign = 'left';
       ctx.textBaseline = 'middle';
-      ctx.fillText('B. 15 CM DOORWAY BOX', 48, 412);
+      ctx.fillText('B. 15 CM DOORWAY BOX: WHY NOT A FLAT SHEET?', 48, 406);
 
-      const frontX = 500;
-      const boxW = 125;
-      const boxY0 = 510;
-      const boxY1 = 640;
-      const boxMidY = (boxY0 + boxY1) * 0.5;
-
-      // Wall with real notch opening behind front threshold
-      ctx.fillStyle = 'rgba(5, 5, 5, 0.72)';
-      ctx.fillRect(frontX, 464, boxW + 25, boxY0 - 464);
-      ctx.fillRect(frontX, boxY1, boxW + 25, 686 - boxY1);
-
-      // Camera glides forward so near plane oscillates cleanly across frontX = 500 (488..540)
-      const camBaseX = lerp(335, 448, this.boxT) + Math.sin(this.boxOsc) * 26 * this.boxT;
-      const nearPlaneOffset = 66;
-      const nearX = camBaseX + nearPlaneOffset; // Crosses frontX = 500 cleanly!
-      const isFrontClipped = nearX > frontX;
-
-      // Translucent camera frustum extending from near plane into room
-      ctx.fillStyle = 'rgba(0, 24, 107, 0.1)';
+      // Vertical divider splitting Before (left) and After (right)
+      ctx.strokeStyle = '#e0e3ec';
+      ctx.lineWidth = 2;
       ctx.beginPath();
-      ctx.moveTo(nearX, boxMidY - 26);
-      ctx.lineTo(740, 446);
-      ctx.lineTo(740, 704);
-      ctx.lineTo(nearX, boxMidY + 26);
-      ctx.closePath();
-      ctx.fill();
-
-      // 15 cm recessed box interior + 3 inner cyan faces
-      ctx.fillStyle = isFrontClipped ? 'rgba(7, 128, 163, 0.24)' : 'rgba(7, 128, 163, 0.13)';
-      ctx.fillRect(frontX, boxY0, boxW, boxY1 - boxY0);
-
-      ctx.strokeStyle = COL.blue;
-      ctx.lineWidth = isFrontClipped ? 9 : 6;
-      ctx.beginPath();
-      ctx.moveTo(frontX, boxY0);
-      ctx.lineTo(frontX + boxW, boxY0);
-      ctx.lineTo(frontX + boxW, boxY1);
-      ctx.lineTo(frontX, boxY1);
+      ctx.moveTo(536, 430);
+      ctx.lineTo(536, 716);
       ctx.stroke();
 
-      // Front face: solid cyan normally, dashed red when near plane crosses past frontX!
-      ctx.save();
-      if (isFrontClipped) {
+      // Shared synced camera oscillation crossing the threshold (< 5 cm)
+      const camLx = lerp(175, 276, this.boxT) + Math.sin(this.boxOsc) * 18 * this.boxT;
+      const nearOffset = 66;
+      const nearLx = camLx + nearOffset; // Threshold at 335 (sweeps 324..360)
+      const leftFrontX = 335;
+      const isClipped = nearLx > leftFrontX;
+
+      const rightFrontX = 805;
+      const rightBoxW = 120;
+      const rightBackX = rightFrontX + rightBoxW;
+      const camRx = camLx + (rightFrontX - leftFrontX);
+      const nearRx = nearLx + (rightFrontX - leftFrontX);
+
+      const wallTopY = 496, wallBotY = 654;
+      const boxY0 = 530, boxY1 = 620;
+      const midY = 575;
+      const fovSlope = 0.28;
+
+      // ===== LEFT HALF: 1. Flat sheet on solid wall (WALL FLASH BUG) =====
+      ctx.fillStyle = isClipped ? COL.red : COL.dim;
+      ctx.font = '700 18px ' + FONT_SANS;
+      ctx.textAlign = 'center';
+      ctx.fillText('1. Flat sheet (solid wall behind)', 278, 438);
+
+      // Thick solid black wall flush behind the flat doorway
+      const wallBackEnd = leftFrontX + 82;
+      ctx.fillStyle = 'rgba(5, 5, 5, 0.78)';
+      ctx.fillRect(leftFrontX + 3, wallTopY, wallBackEnd - (leftFrontX + 3), wallBotY - wallTopY);
+
+      // Frustum on left: hits wall behind when flat sheet is clipped, or stops on portal
+      const nearHalfL = Math.max(8, (nearLx - camLx) * fovSlope);
+      const portalHalfL = Math.min(boxY1 - midY + 4, (leftFrontX - camLx) * fovSlope);
+
+      if (isClipped) {
+        // Clipped past the flat sheet: camera hits the solid wall behind it
+        const exposedX = Math.max(nearLx, leftFrontX + 3);
+        ctx.fillStyle = 'rgba(181, 42, 31, 0.32)';
+        ctx.fillRect(exposedX, boxY0, wallBackEnd - exposedX, boxY1 - boxY0);
         ctx.strokeStyle = COL.red;
-        ctx.lineWidth = 6;
-        ctx.setLineDash([10, 8]);
+        ctx.lineWidth = 4;
+        ctx.beginPath();
+        ctx.moveTo(exposedX + 2, boxY0 + 6);
+        ctx.lineTo(exposedX + 2, boxY1 - 6);
+        ctx.stroke();
+      } else {
+        ctx.fillStyle = 'rgba(0, 24, 107, 0.11)';
+        ctx.beginPath();
+        ctx.moveTo(nearLx, midY - nearHalfL);
+        ctx.lineTo(leftFrontX, midY - portalHalfL);
+        ctx.lineTo(leftFrontX, midY + portalHalfL);
+        ctx.lineTo(nearLx, midY + nearHalfL);
+        ctx.closePath();
+        ctx.fill();
+      }
+
+      // Flat portal sheet line at leftFrontX
+      ctx.save();
+      if (isClipped) {
+        ctx.strokeStyle = COL.red;
+        ctx.lineWidth = 5;
+        ctx.setLineDash([8, 6]);
       } else {
         ctx.strokeStyle = COL.blue;
         ctx.lineWidth = 8;
       }
       ctx.beginPath();
-      ctx.moveTo(frontX, boxY0);
-      ctx.lineTo(frontX, boxY1);
+      ctx.moveTo(leftFrontX, boxY0);
+      ctx.lineTo(leftFrontX, boxY1);
       ctx.stroke();
       ctx.restore();
 
-      // Dimension label "15 cm"
-      ctx.fillStyle = COL.blue;
-      ctx.font = '700 22px ' + FONT_MONO;
-      ctx.textAlign = 'center';
-      ctx.fillText('15 cm', frontX + boxW * 0.5, boxMidY - 12);
-      ctx.strokeStyle = COL.ink;
-      ctx.lineWidth = 2;
+      // Left Camera & near plane
+      drawCamera(ctx, camLx, midY, 0, isClipped ? COL.red : COL.accent, isClipped ? COL.red : '#3a4a99', 0.95);
+      ctx.strokeStyle = isClipped ? COL.red : COL.accent;
+      ctx.lineWidth = 3.5;
+      ctx.setLineDash([8, 6]);
       ctx.beginPath();
-      ctx.moveTo(frontX + 10, boxMidY + 14);
-      ctx.lineTo(frontX + boxW - 10, boxMidY + 14);
-      ctx.stroke();
-
-      // Camera & dashed vertical near plane
-      drawCamera(ctx, camBaseX, boxMidY, 0, COL.accent, '#3a4a99', 1.05);
-      ctx.strokeStyle = COL.accent;
-      ctx.lineWidth = 4;
-      ctx.setLineDash([10, 7]);
-      ctx.beginPath();
-      ctx.moveTo(nearX, 466);
-      ctx.lineTo(nearX, 686);
+      ctx.moveTo(nearLx, wallTopY);
+      ctx.lineTo(nearLx, wallBotY);
       ctx.stroke();
       ctx.setLineDash([]);
 
-      drawPill(ctx, 'near plane', nearX, 444, {
+      drawPill(ctx, 'near plane', nearLx, 474, {
+        bg: isClipped ? '#fff3f2' : '#eef2ff',
+        border: isClipped ? COL.red : COL.accent,
+        fg: isClipped ? COL.red : COL.accent,
+        fontSize: 17,
+        height: 26,
+        padX: 10,
+      });
+
+      drawPill(ctx, isClipped ? 'WALL FLASH!' : 'Portal OK', 278, 696, {
+        bg: isClipped ? COL.red : '#eef9fc',
+        border: isClipped ? COL.red : COL.blue,
+        fg: isClipped ? '#ffffff' : '#055e78',
+        fontSize: 19,
+      });
+
+      // ===== RIGHT HALF: 2. 15 cm box with real wall opening (OUR FIX) =====
+      ctx.fillStyle = isClipped ? COL.accent : COL.dim;
+      ctx.font = '700 18px ' + FONT_SANS;
+      ctx.textAlign = 'center';
+      ctx.fillText('2. 15 cm box (real wall opening)', 796, 438);
+
+      // Notched walls with real opening behind doorway
+      ctx.fillStyle = 'rgba(5, 5, 5, 0.78)';
+      ctx.fillRect(rightFrontX, wallTopY, rightBoxW + 22, boxY0 - wallTopY);
+      ctx.fillRect(rightFrontX, boxY1, rightBoxW + 22, wallBotY - boxY1);
+
+      // Proportional frustum inside the 15 cm open box
+      const nearHalfR = Math.max(8, (nearRx - camRx) * fovSlope);
+      const endHalfR = Math.min(boxY1 - midY - 2, (rightBackX - camRx) * fovSlope);
+      ctx.fillStyle = 'rgba(7, 128, 163, 0.14)';
+      ctx.beginPath();
+      ctx.moveTo(nearRx, midY - nearHalfR);
+      ctx.lineTo(rightBackX, midY - endHalfR);
+      ctx.lineTo(rightBackX, midY + endHalfR);
+      ctx.lineTo(nearRx, midY + nearHalfR);
+      ctx.closePath();
+      ctx.fill();
+
+      // Recessed box interior + 3 kept cyan inner faces
+      ctx.fillStyle = isClipped ? 'rgba(7, 128, 163, 0.25)' : 'rgba(7, 128, 163, 0.12)';
+      ctx.fillRect(rightFrontX, boxY0, rightBoxW, boxY1 - boxY0);
+
+      ctx.strokeStyle = COL.blue;
+      ctx.lineWidth = isClipped ? 8 : 6;
+      ctx.beginPath();
+      ctx.moveTo(rightFrontX, boxY0);
+      ctx.lineTo(rightBackX, boxY0);
+      ctx.lineTo(rightBackX, boxY1);
+      ctx.lineTo(rightFrontX, boxY1);
+      ctx.stroke();
+
+      // Front edge turns dashed red when crossed, while side/back walls stay live
+      ctx.save();
+      if (isClipped) {
+        ctx.strokeStyle = COL.red;
+        ctx.lineWidth = 5;
+        ctx.setLineDash([8, 6]);
+      } else {
+        ctx.strokeStyle = COL.blue;
+        ctx.lineWidth = 8;
+      }
+      ctx.beginPath();
+      ctx.moveTo(rightFrontX, boxY0);
+      ctx.lineTo(rightFrontX, boxY1);
+      ctx.stroke();
+      ctx.restore();
+
+      ctx.fillStyle = COL.blue;
+      ctx.font = '700 20px ' + FONT_MONO;
+      ctx.textAlign = 'center';
+      ctx.fillText('15 cm', rightFrontX + rightBoxW * 0.5, midY - 11);
+      ctx.strokeStyle = COL.ink;
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.moveTo(rightFrontX + 10, midY + 12);
+      ctx.lineTo(rightBackX - 10, midY + 12);
+      ctx.stroke();
+
+      // Right Camera & near plane
+      drawCamera(ctx, camRx, midY, 0, COL.accent, '#3a4a99', 0.95);
+      ctx.strokeStyle = COL.accent;
+      ctx.lineWidth = 3.5;
+      ctx.setLineDash([8, 6]);
+      ctx.beginPath();
+      ctx.moveTo(nearRx, wallTopY);
+      ctx.lineTo(nearRx, wallBotY);
+      ctx.stroke();
+      ctx.setLineDash([]);
+
+      drawPill(ctx, 'near plane', nearRx, 474, {
         bg: '#eef2ff',
         border: COL.accent,
         fg: COL.accent,
-        fontSize: 20,
+        fontSize: 17,
+        height: 26,
+        padX: 10,
       });
 
-      if (isFrontClipped) {
-        drawPill(ctx, 'front edge clipped', frontX - 18, 706, {
-          align: 'right',
-          bg: '#fff3f2',
-          border: COL.red,
-          fg: COL.red,
-          fontSize: 20,
-        });
-      }
-
-      if (this.step === 2) {
-        // Two-line crisp callout card neatly fitted inside x=665..1035
-        const cxBox = 668, cyBox = boxMidY - 40, cwBox = 364, chBox = 80;
-        roundedRectPath(ctx, cxBox, cyBox, cwBox, chBox, 10);
-        ctx.fillStyle = '#eef9fc';
-        ctx.fill();
-        ctx.strokeStyle = COL.blue;
-        ctx.lineWidth = 2.5;
-        ctx.stroke();
-        ctx.fillStyle = COL.ink;
-        ctx.font = '700 20px ' + FONT_SANS;
-        ctx.textAlign = 'center';
-        ctx.textBaseline = 'middle';
-        ctx.fillText('Side walls keep showing', cxBox + cwBox * 0.5, cyBox + 25);
-        ctx.fillText('the live doorway view', cxBox + cwBox * 0.5, cyBox + 55);
-      }
+      drawPill(ctx, isClipped ? 'STILL CLEAN (side walls)' : 'Portal OK', 796, 696, {
+        bg: '#eef9fc',
+        border: COL.blue,
+        fg: '#055e78',
+        fontSize: 19,
+      });
 
       ctx.restore();
     },

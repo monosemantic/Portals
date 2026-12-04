@@ -58,40 +58,39 @@ Hi everyone. Our Three.js project is Portals: you look through a doorway, walk i
 ---
 
 ## S4: Portals inside portals (0:35) - Presenter B
-*Cumulative: 3:05*
+*Cumulative: ~2:30 -> 3:05*
 
-- **Entry:** What happens when two portals face each other? Each doorway shows another copy inside it.
-- **Click 1 (nested frames):** We stop after 5 levels deep, ending in a dark cap.
-- **Click 2 (render order):** To build the image, we render the deepest level first and pass each finished picture outward until it hits your screen, skipping any portal you cannot see.
-- **Click 3 (depth keys 1-5):** Keys 1 to 5 change the depth live; default is 3.
+- **Entry (Step 0 - L1 with inner portal):** Alright, I'll take it from here. So far we've only had portals looking across a room -- what happens when you put two portals facing straight at each other?
+- **Click 1 (Step 1 - L1..L5 tunnel, 5 bounces cap):** You get portals inside portals, just like standing between two mirrors. Obviously we can't let it loop forever, so we stop after 5 bounces and put a dark wall at the back.
+- **Click 2 (Step 2 - Bottom-up L5 -> Screen wave):** There's a catch with the draw order, though. You can't draw the first doorway if you don't know what goes inside it yet. So we work backwards from the inside out: draw the deepest one (`L5`) first, paste that image into `L4`, and keep passing each finished image outward until it hits your screen. Anything behind you or off-screen gets skipped.
+- **Click 3 (Step 3 - Keys 1-5 & GPU pass counter):** While it's running, keys `1` to `5` change how deep we go -- fewer bounces means less work for the GPU, and `3` is our default. Let's look at it live.
 
 ---
 
 ## D3: Live Demo - Infinite Mirror Hallway (0:50) - Presenter B
-*Cumulative: 3:55*
-*Press `Space` or `PageDown` to switch into Chamber 2.*
+*Cumulative: 3:05 -> 3:55*
+*Click 4 (`Space` or `PageDown` on S4) switches straight into Chamber 2.*
 
-1. **Press `1`** - "At 1 bounce, you only see one step in."
-2. **Press `3`** - "Depth 3 is our default balance."
-3. **Press `5`** - "Depth 5 gives the full mirror hallway."
-4. **Press `L` and tap `A` or `D`** - "Pressing L tints each bounce by depth, from blue at level 1 down to red at level 5."
-5. **Press `L` (off), optionally press `V`** - "Optional top-down view shows your camera and the virtual portal cameras from above."
-6. **Press `PageDown`** - Leave demo and advance to S5.
+1. **Press `1`** - "Here's the hallway at depth 1 -- just one bounce before it stops."
+2. **Press `3`** - "Depth 3 is our default -- deep enough to look endless without wasting frames."
+3. **Press `5`** - "And depth 5 pushes it all the way down the tunnel."
+4. **Press `L` and tap `A` / `D` slightly, then `L` off** - "If I press `L`, each bounce gets its own color -- blue, green, yellow, pink, red -- so you can see every separate layer stacked inside."
+5. **Optionally press `V` then `V` off** - "And `V` gives us a top-down view so you can see where the virtual cameras sit behind the walls."
+6. **Press `PageDown`** - Exit demo and move to S5. *(Always use `PageDown` to exit, not `Space` or `Esc`.)*
 
 ---
 
 ## S5: Seamless crossing - DROPPABLE (0:30) - Presenter B
-*Cumulative: 4:25 (Skip straight to S6 with `PageDown` if clock is past 4:40)*
+*Cumulative: 3:55 -> 4:25 (If past ~4:40 on the clock, press `End` to jump straight to S6.)*
 
-- **Entry:** One last detail: fast players should never glitch past a doorway.
-- **Click 1 (whole step check):** Instead of only checking where you end up, we test the line from last frame to now against the doorway plane.
-- **Click 2 (15 cm box):** And each portal sits in a shallow 15 cm box so the wall never flashes right as your camera steps across.
+- **Entry (Step 0 - z = 0 line & thin zone):** Okay, last thing -- actually walking through a portal without it glitching. Right here at `z = 0` is the doorway line.
+- **Click 1 (Step 1 - p0 -> p1 line check):** If you're moving fast, in just one frame you can jump from in front of the door (`p0`) straight past it (`p1`), completely skipping over that thin strip in the middle. So instead of just checking where you ended up, we draw a line from last frame to this frame and check if it crosses the doorway. If it does, we teleport you right before drawing the frame. If you cross off to the side like the red path, you just hit the wall.
+- **Click 2 (Step 2 - Flat sheet vs 15 cm box):** There's also an annoying camera bug when you get within a few centimeters of the door. Every camera erases stuff that's right up against the lens. With a flat sheet like on the left, the lens cuts right through it and flashes the solid wall behind it in your face. To fix that, we cut an actual hole in the wall and turned the portal into a shallow 15 cm box on the right. Even when the front edge gets cut off, you're looking at the side and back walls of the box, which show the exact same view -- so you never see a flash.
 
 ---
 
 ## S6: Closing (0:20) - Presenter B
-*Cumulative: 4:45*
+*Cumulative: 4:25 -> 4:45*
 
-To recap: a second camera paints each doorway live, a tilted cutoff plane hides walls in the way, and path checks keep walking through clean.
-Thanks for listening. Any questions?
-*(For Q&A, press `A` to open the 3-slide Appendix on the shader, codebase structure, and Split Glass Chamber.)*
+And that's pretty much our portal engine. Thanks for listening -- happy to answer any questions.
+*(For Q&A, press `A` on this slide to open the 3-slide Appendix on the shader, codebase structure, and Split Glass Chamber; press `A` again to return.)*

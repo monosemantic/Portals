@@ -426,6 +426,26 @@ svg.dia .lb-mono { font-family: var(--mono); }
   opacity: 1;
 }
 
+.demo-paused-badge {
+  position: fixed;
+  top: 20px;
+  left: 24px;
+  z-index: 515;
+  padding: 8px 16px;
+  background: rgba(10, 12, 18, 0.86);
+  color: #62d6f7;
+  font: 700 20px/1 var(--mono);
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  border: 1.5px solid rgba(255, 255, 255, 0.24);
+  display: none;
+  pointer-events: none;
+}
+
+.demo-layer.active .demo-paused-badge.show {
+  display: block;
+}
+
 /* ============================================================================
    5. DECK PROGRESS BAR & OPTIONAL ELAPSED CLOCK (KEY T)
    ============================================================================ */
@@ -827,6 +847,7 @@ c = mix(c, <span class="c">uTint</span>, 0.06);</pre>
   <iframe class="demo-frame" id="demoFrame" title="Portals live Three.js demo"></iframe>
   <div class="demo-loading-cover" id="demoLoadingCover"></div>
   <div class="demo-fallback" id="demoFallback"></div>
+  <div class="demo-paused-badge" id="demoPausedBadge">PAUSED</div>
   <div class="demo-hints" id="demoHints"></div>
 </div>
 
@@ -865,6 +886,7 @@ c = mix(c, <span class="c">uTint</span>, 0.06);</pre>
   const demoFrame = document.getElementById('demoFrame');
   const demoLoadingCover = document.getElementById('demoLoadingCover');
   const demoFallback = document.getElementById('demoFallback');
+  const demoPausedBadge = document.getElementById('demoPausedBadge');
   const demoHints = document.getElementById('demoHints');
 
   const STEP_CUES = {
@@ -1079,6 +1101,29 @@ c = mix(c, <span class="c">uTint</span>, 0.06);</pre>
     });
   }
 
+  function setFallbackVideoPaused(paused) {
+    const vid = demoFallback.querySelector('video');
+    if (!vid) {
+      demoPausedBadge.classList.remove('show');
+      return;
+    }
+    if (paused) {
+      vid.pause();
+      demoPausedBadge.classList.add('show');
+    } else {
+      const p = vid.play();
+      if (p && p.catch) p.catch(() => {});
+      demoPausedBadge.classList.remove('show');
+    }
+  }
+
+  function toggleFallbackVideoPause() {
+    const vid = demoFallback.querySelector('video');
+    if (!vid || !demoFallback.classList.contains('show')) return false;
+    setFallbackVideoPaused(!vid.paused);
+    return true;
+  }
+
   function handleDemoKey(event) {
     if (!demoState.active) return;
     if (event.code === 'PageDown' || event.key === 'PageDown') {
@@ -1089,6 +1134,16 @@ c = mix(c, <span class="c">uTint</span>, 0.06);</pre>
       event.preventDefault();
       event.stopImmediatePropagation();
       exitDemo(false);
+    } else if (event.code === 'Space' || event.key === ' ') {
+      if (event.repeat) {
+        event.preventDefault();
+        event.stopImmediatePropagation();
+        return;
+      }
+      if (toggleFallbackVideoPause()) {
+        event.preventDefault();
+        event.stopImmediatePropagation();
+      }
     }
   }
 
@@ -1143,6 +1198,7 @@ c = mix(c, <span class="c">uTint</span>, 0.06);</pre>
 
   async function showDemoFallback(cfg) {
     demoFallback.replaceChildren();
+    demoPausedBadge.classList.remove('show');
     let useVideo = false;
     if (window.location.protocol !== 'file:') {
       try {
@@ -1160,6 +1216,7 @@ c = mix(c, <span class="c">uTint</span>, 0.06);</pre>
       video.loop = true;
       video.muted = true;
       video.playsInline = true;
+      video.addEventListener('click', () => toggleFallbackVideoPause());
       demoFallback.appendChild(video);
     } else {
       const img = document.createElement('img');
@@ -1186,6 +1243,7 @@ c = mix(c, <span class="c">uTint</span>, 0.06);</pre>
       window.focus();
     } else {
       demoFallback.classList.remove('show');
+      demoPausedBadge.classList.remove('show');
       resumeDemoLoop();
       switchChamberIfNeeded(cfg);
       try {
@@ -1202,6 +1260,7 @@ c = mix(c, <span class="c">uTint</span>, 0.06);</pre>
 
     const vid = demoFallback.querySelector('video');
     if (vid) vid.pause();
+    demoPausedBadge.classList.remove('show');
 
     try {
       const cd = demoFrame.contentDocument;
